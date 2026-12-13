@@ -29,11 +29,46 @@ extern const unsigned char ps3_icon_new_file_start[], ps3_icon_new_file_end[];
 }
 
 static int mouseX = 640, mouseY = 360, mouseVisible = 0;
+static int mouseButtons = 0, previousMouseButtons = 0;
 static int keyboardConnected = 0, lastKeyCode = 0;
+static int settingsOpen = 0;
 
-void ui_set_mouse(int x, int y, int visible)
+static int logicalCoord(int v, int center, float scale, int offset)
+{
+    if (scale < 0.01f) scale = 1.0f;
+    return (int)(((float)(v - center - offset)) / scale + center);
+}
+
+void ui_open_settings(void)
+{
+    if (!settingsOpen) { settingsOpen = 1; invalidateDisplay(); }
+}
+
+void ui_set_mouse(int x, int y, int visible, int buttons)
 {
     mouseX = x; mouseY = y; mouseVisible = visible;
+    mouseButtons = buttons;
+    if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
+        const int w = (int)display_width, h = (int)display_height;
+        const int s = h >= 1000 ? 2 : 1;
+        int lx = logicalCoord(mouseX, w/2, viewScale, (viewOffsetX*w)/100);
+        int ly = logicalCoord(mouseY, h/2, viewScale, (viewOffsetY*h)/100);
+        const int workTop = 90*s;
+        if (settingsOpen) {
+            const int pw = 560*s, ph = 430*s;
+            const int px = (w-pw)/2, py = (h-ph)/2;
+            if (lx >= px+pw-112*s && lx <= px+pw-18*s &&
+                ly >= py+ph-48*s && ly <= py+ph-12*s) {
+                settingsOpen = 0;
+                invalidateDisplay();
+            }
+        } else if (lx >= 5*s && lx <= 50*s &&
+                   ly >= workTop+278*s && ly <= workTop+326*s) {
+            settingsOpen = 1;
+            invalidateDisplay();
+        }
+    }
+    previousMouseButtons = mouseButtons;
 }
 static unsigned int dirtyFramebuffers = 3;
 static void invalidateDisplay(void) { dirtyFramebuffers = 3; }
@@ -384,6 +419,12 @@ static void draw_base_interface(void)
     drawIcon(fb,pitch,w,h,"search",17*s,workTop+152*s,20*s);
     drawIcon(fb,pitch,w,h,"debug",17*s,workTop+198*s,20*s);
     drawIcon(fb,pitch,w,h,"serial",17*s,workTop+244*s,20*s);
+    if (mouseVisible) {
+        int lx = logicalCoord(mouseX,w/2,viewScale,(viewOffsetX*w)/100);
+        int ly = logicalCoord(mouseY,h/2,viewScale,(viewOffsetY*h)/100);
+        if (lx >= 5*s && lx <= 50*s && ly >= workTop+278*s && ly <= workTop+326*s)
+            fillRect(fb,pitch,w,h,5*s,workTop+282*s,44*s,34*s,rgb(34,66,67));
+    }
     drawIcon(fb,pitch,w,h,"settings",17*s,workTop+290*s,20*s);
 
     /* Explorer */
@@ -477,6 +518,27 @@ static void draw_base_interface(void)
         label(fb,pitch,w,h,mono,value,px+260*s,py+102*s,12*s,green);
         label(fb,pitch,w,h,regular,"CIRCLE: reset   |   TRIANGLE: close and save",px+22*s,py+164*s,10*s,muted);
     }
+
+    if(settingsOpen) {
+        const int pw=560*s, ph=430*s, px=(w-pw)/2, py=(h-ph)/2;
+        fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(25,31,41));
+        fillRect(fb,pitch,w,h,px,py,pw,3*s,aqua);
+        label(fb,pitch,w,h,strong,"SETTINGS  /  KEYBOARD & CONTROLS",px+24*s,py+18*s,16*s,fg);
+        label(fb,pitch,w,h,regular,"KEYBOARD USB",px+24*s,py+62*s,12*s,aqua);
+        label(fb,pitch,w,h,mono,"F1                 Open / close settings",px+28*s,py+91*s,11*s,fg);
+        label(fb,pitch,w,h,mono,"ESC                Exit application",px+28*s,py+116*s,11*s,fg);
+        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+160*s,12*s,aqua);
+        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+189*s,11*s,fg);
+        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+214*s,11*s,fg);
+        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+239*s,11*s,fg);
+        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+264*s,11*s,fg);
+        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+289*s,11*s,fg);
+        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+314*s,11*s,fg);
+        fillRect(fb,pitch,w,h,px+pw-112*s,py+ph-48*s,94*s,34*s,rgb(24,70,66));
+        label(fb,pitch,w,h,strong,"CLOSE",px+pw-88*s,py+ph-40*s,12*s,aqua);
+        label(fb,pitch,w,h,regular,"Mouse: click the gear icon again to reopen.",px+24*s,py+ph-42*s,10*s,muted);
+    }
+
     char assetStatus[80];
     sprintf(assetStatus, "FONT: %s | ICONS %d/11",
             !fontsReady ? "BITMAP FALLBACK" : (fontInterLoaded ? "INTER" : "GO MONO"),
@@ -540,10 +602,11 @@ void ui_draw(void)
     }
 }
 
-void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int r1,int circle)
+void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int r1,int circle,int start)
 {
-    static int wasTriangle=0,wasLeft=0,wasRight=0,wasUp=0,wasDown=0,wasL1=0,wasR1=0,wasCircle=0;
-    if(triangle&&!wasTriangle) { calibrationOpen=!calibrationOpen; invalidateDisplay(); if(!calibrationOpen) saveDisplayConfig(); }
+    static int wasTriangle=0,wasLeft=0,wasRight=0,wasUp=0,wasDown=0,wasL1=0,wasR1=0,wasCircle=0,wasStart=0;
+    if(start&&!wasStart) { settingsOpen=!settingsOpen; invalidateDisplay(); }
+    if(triangle&&!wasTriangle && !settingsOpen) { calibrationOpen=!calibrationOpen; invalidateDisplay(); if(!calibrationOpen) saveDisplayConfig(); }
     if(calibrationOpen) {
         if(l1&&!wasL1) { calibrationItem=(calibrationItem+2)%3; invalidateDisplay(); }
         if(r1&&!wasR1) { calibrationItem=(calibrationItem+1)%3; invalidateDisplay(); }
@@ -557,5 +620,5 @@ void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int 
         if(circle&&!wasCircle) { viewScale=0.90f; viewOffsetX=0; viewOffsetY=0; invalidateDisplay(); }
     }
     wasTriangle=triangle; wasLeft=left; wasRight=right; wasUp=up; wasDown=down;
-    wasL1=l1; wasR1=r1; wasCircle=circle;
+    wasL1=l1; wasR1=r1; wasCircle=circle; wasStart=start;
 }
