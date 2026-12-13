@@ -35,14 +35,15 @@ static int keyboardConnected = 0, lastKeyCode = 0;
 static int settingsOpen = 0;
 
 static unsigned int dirtyFramebuffers = 3;
+static unsigned int editorDirtyFramebuffers = 0;
 static void invalidateDisplay(void) { dirtyFramebuffers = 3; }
+static void invalidateEditor(void) { editorDirtyFramebuffers = 3; }
 
 void ui_set_keyboard(int connected, int keyCode)
 {
-    if (keyboardConnected != connected || (keyCode > 0 && lastKeyCode != keyCode))
-        invalidateDisplay();
+    (void)keyCode;
+    if (keyboardConnected != connected) invalidateDisplay();
     keyboardConnected = connected;
-    if (keyCode > 0) lastKeyCode = keyCode;
 }
 
 extern u32 *color_buffer[2];
@@ -103,7 +104,7 @@ static void editorInsert(char ch)
             (size_t)(editorLength-editorCursor+1));
     editorBuffer[editorCursor++]=ch;
     ++editorLength;
-    invalidateDisplay();
+    invalidateEditor();
 }
 static void editorBackspace(void)
 {
@@ -112,7 +113,7 @@ static void editorBackspace(void)
             (size_t)(editorLength-editorCursor+1));
     --editorCursor;
     --editorLength;
-    invalidateDisplay();
+    invalidateEditor();
 }
 static void editorDelete(void)
 {
@@ -120,7 +121,7 @@ static void editorDelete(void)
     memmove(editorBuffer+editorCursor,editorBuffer+editorCursor+1,
             (size_t)(editorLength-editorCursor));
     --editorLength;
-    invalidateDisplay();
+    invalidateEditor();
 }
 static void editorMoveVertical(int direction)
 {
@@ -140,7 +141,7 @@ static void editorMoveVertical(int direction)
         int nextLen=nextEnd-nextStart;
         editorCursor=nextStart+(column<nextLen?column:nextLen);
     }
-    invalidateDisplay();
+    invalidateEditor();
 }
 static void editorEnsureCursorVisible(void)
 {
@@ -154,12 +155,12 @@ static void handleEditorKey(int code,int raw)
     if(settingsOpen || calibrationOpen) return;
     if(raw) {
         switch(code) {
-            case KB_RAWKEY_LEFT_ARROW: if(editorCursor>0) { --editorCursor; invalidateDisplay(); } return;
-            case KB_RAWKEY_RIGHT_ARROW: if(editorCursor<editorLength) { ++editorCursor; invalidateDisplay(); } return;
+            case KB_RAWKEY_LEFT_ARROW: if(editorCursor>0) { --editorCursor; invalidateEditor(); } return;
+            case KB_RAWKEY_RIGHT_ARROW: if(editorCursor<editorLength) { ++editorCursor; invalidateEditor(); } return;
             case KB_RAWKEY_UP_ARROW: editorMoveVertical(-1); return;
             case KB_RAWKEY_DOWN_ARROW: editorMoveVertical(1); return;
-            case KB_RAWKEY_HOME: { int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateDisplay();} return; }
-            case KB_RAWKEY_END: { int p=editorLineEnd(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateDisplay();} return; }
+            case KB_RAWKEY_HOME: { int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
+            case KB_RAWKEY_END: { int p=editorLineEnd(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
             case KB_RAWKEY_PAGE_UP: for(int i=0;i<10;++i) editorMoveVertical(-1); return;
             case KB_RAWKEY_PAGE_DOWN: for(int i=0;i<10;++i) editorMoveVertical(1); return;
             case KB_RAWKEY_BS: editorBackspace(); return;
@@ -491,6 +492,57 @@ static void label(u32 *fb, int pitch, int w, int h, FT_Face face,
 }
 
 
+static void draw_editor_content(void)
+{
+    if (!color_buffer[curr_fb] || !display_width || !display_height) return;
+    u32 *fb = color_buffer[curr_fb];
+    const int w=(int)display_width, h=(int)display_height, pitch=(int)color_pitch;
+    const int s=h>=1000?2:1;
+    const int topH=42*s, toolH=48*s, statusH=25*s, consoleH=150*s;
+    const int railW=54*s, explorerW=218*s;
+    const int workTop=topH+toolH;
+    const int consoleY=h-statusH-consoleH;
+    const int editorX=railW+explorerW, editorW=w-editorX;
+    const int codeTop=workTop+52*s;
+    const int lineH=24*s, numberX=editorX+18*s;
+    const int codeX=editorX+68*s, fs=14*s;
+    const u32 bg=rgb(14,17,23), fg=rgb(224,231,239);
+    const u32 numberColor=rgb(91,101,117);
+    FT_Face mono=monoFace?monoFace:regularFace;
+
+    /* Clear only the code viewport; leave toolbar, explorer, console and status untouched. */
+    fillRect(fb,pitch,w,h,editorX,codeTop,editorW,consoleY-codeTop,bg);
+    editorEnsureCursorVisible();
+    int pos=0, lineIndex=0;
+    while(pos<editorLength && lineIndex<editorScrollLine)
+        if(editorBuffer[pos++]=='\\n') ++lineIndex;
+    int visibleLine=0;
+    const int cursorLine=editorLineOf(editorCursor);
+    const int cursorColumn=editorCursor-editorLineStart(editorCursor);
+    while(visibleLine<18) {
+        int yy=codeTop+visibleLine*lineH;
+        if(yy+lineH>=consoleY) break;
+        int end=pos;
+        while(end<editorLength && editorBuffer[end]!='\\n') ++end;
+        char num[8];
+        sprintf(num,"%d",editorScrollLine+visibleLine+1);
+        label(fb,pitch,w,h,mono,num,numberX,yy,fs-1,numberColor);
+        char lineText[192];
+        int count=end-pos;
+        if(count>180) count=180;
+        if(count>0) memcpy(lineText,editorBuffer+pos,(size_t)count);
+        lineText[count]=0;
+        label(fb,pitch,w,h,mono,lineText,codeX,yy,fs,fg);
+        if(cursorLine==editorScrollLine+visibleLine) {
+            int cx=codeX+cursorColumn*9*s;
+            fillRect(fb,pitch,w,h,cx,yy+2*s,2*s,lineH-4*s,rgb(48,218,190));
+        }
+        pos=(end<editorLength)?end+1:end;
+        ++visibleLine;
+        if(end>=editorLength) break;
+    }
+}
+
 static void draw_base_interface(void)
 {
     if (!color_buffer[curr_fb] || !display_width || !display_height) return;
@@ -575,38 +627,7 @@ static void draw_base_interface(void)
     label(fb,pitch,w,h,regular,"+",editorX+166*s,workTop+10*s,16*s,muted);
     label(fb,pitch,w,h,regular,"...",w-35*s,workTop+11*s,14*s,muted);
 
-    const int codeTop=workTop+52*s, lineH=24*s, numberX=editorX+18*s;
-    const int codeX=editorX+68*s, fs=14*s;
-    const u32 numberColor=rgb(91,101,117), comment=rgb(116,133,126);
-    editorEnsureCursorVisible();
-    int pos=0, lineIndex=0;
-    while(pos<editorLength && lineIndex<editorScrollLine)
-        if(editorBuffer[pos++]=='\n') ++lineIndex;
-    int visibleLine=0;
-    const int cursorLine=editorLineOf(editorCursor);
-    const int cursorColumn=editorCursor-editorLineStart(editorCursor);
-    while(visibleLine<18) {
-        int yy=codeTop+visibleLine*lineH;
-        if(yy+lineH>=consoleY) break;
-        int end=pos;
-        while(end<editorLength && editorBuffer[end]!='\n') ++end;
-        char num[8];
-        sprintf(num,"%d",editorScrollLine+visibleLine+1);
-        label(fb,pitch,w,h,mono,num,numberX,yy,fs-1,numberColor);
-        char lineText[192];
-        int count=end-pos;
-        if(count>180) count=180;
-        if(count>0) memcpy(lineText,editorBuffer+pos,(size_t)count);
-        lineText[count]=0;
-        label(fb,pitch,w,h,mono,lineText,codeX,yy,fs,fg);
-        if(cursorLine==editorScrollLine+visibleLine) {
-            int cx=codeX+cursorColumn*9*s;
-            fillRect(fb,pitch,w,h,cx,yy+2*s,2*s,lineH-4*s,aqua);
-        }
-        pos=(end<editorLength)?end+1:end;
-        ++visibleLine;
-        if(end>=editorLength) break;
-    }
+    draw_editor_content();
 
     /* Console */
     fillRect(fb,pitch,w,h,editorX,consoleY,w-editorX,consoleH,rgb(17,21,28));
@@ -629,12 +650,6 @@ static void draw_base_interface(void)
           keyboardConnected ? "USB KEYBOARD READY" : "USB KEYBOARD NOT FOUND",
           w-250*s,h-statusH+4*s,9*s,
           keyboardConnected ? aqua : orange);
-    if(lastKeyCode > 0) {
-        char keyText[32];
-        sprintf(keyText,"KEY %d",lastKeyCode);
-        label(fb,pitch,w,h,mono,keyText,w-95*s,h-statusH+4*s,9*s,fg);
-    }
-
     if(calibrationOpen && !settingsOpen) {
         const int pw=430*s, ph=190*s, px=(w-pw)/2, py=(h-ph)/2;
         fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(29,35,46));
@@ -705,7 +720,13 @@ void ui_draw(void)
     if (dirtyFramebuffers & (1u << index)) {
         draw_base_interface();
         dirtyFramebuffers &= ~(1u << index);
+        editorDirtyFramebuffers &= ~(1u << index);
         cursorWasDrawn[index] = 0;
+    } else if (editorDirtyFramebuffers & (1u << index)) {
+        /* The previous cursor underlay belongs to the old editor pixels. */
+        cursorWasDrawn[index] = 0;
+        draw_editor_content();
+        editorDirtyFramebuffers &= ~(1u << index);
     }
 
     if (cursorWasDrawn[index]) {
