@@ -8,6 +8,19 @@
 #include "rsxutil.h"
 #include "ui.h"
 
+static int mouseX = 640, mouseY = 360, mouseVisible = 0;
+static int keyboardConnected = 0, lastKeyCode = 0;
+
+void ui_set_mouse(int x, int y, int visible)
+{
+    mouseX = x; mouseY = y; mouseVisible = visible;
+}
+void ui_set_keyboard(int connected, int keyCode)
+{
+    keyboardConnected = connected;
+    if (keyCode > 0) lastKeyCode = keyCode;
+}
+
 extern u32 *color_buffer[2];
 
 static FT_Library ft = 0;
