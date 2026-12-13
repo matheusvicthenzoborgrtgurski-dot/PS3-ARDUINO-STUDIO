@@ -31,7 +31,7 @@ extern const unsigned char ps3_icon_new_file_start[], ps3_icon_new_file_end[];
 
 static int mouseX = 640, mouseY = 360, mouseVisible = 0;
 static int mouseButtons = 0, previousMouseButtons = 0;
-static int keyboardConnected = 0, lastKeyCode = 0;
+static int keyboardConnected = 0;
 static int settingsOpen = 0;
 
 static unsigned int dirtyFramebuffers = 3;
