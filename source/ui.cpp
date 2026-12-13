@@ -616,7 +616,7 @@ static void draw_base_interface(void)
     label(fb,pitch,w,h,regular,"SERIAL MONITOR",editorX+330*s,consoleY+10*s,11*s,muted);
     fillRect(fb,pitch,w,h,editorX+15*s,consoleY+33*s,54*s,2*s,aqua);
     label(fb,pitch,w,h,mono,"PS3 Arduino Studio ready.",editorX+18*s,consoleY+48*s,11*s,green);
-    label(fb,pitch,w,h,mono,"Interface preview - compiler and upload are not active yet.",
+    label(fb,pitch,w,h,mono,"Keyboard editor active | saving and compile are next steps.",
           editorX+18*s,consoleY+70*s,10*s,muted);
 
     /* Status */
@@ -652,23 +652,29 @@ static void draw_base_interface(void)
     }
 
     if(settingsOpen) {
-        const int pw=560*s, ph=430*s, px=(w-pw)/2, py=(h-ph)/2;
+        const int pw=560*s, ph=520*s, px=(w-pw)/2, py=(h-ph)/2;
         fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(25,31,41));
         fillRect(fb,pitch,w,h,px,py,pw,3*s,aqua);
         label(fb,pitch,w,h,strong,"SETTINGS  /  KEYBOARD & CONTROLS",px+24*s,py+18*s,16*s,fg);
         label(fb,pitch,w,h,regular,"KEYBOARD USB",px+24*s,py+62*s,12*s,aqua);
-        label(fb,pitch,w,h,mono,"F1                 Open / close settings",px+28*s,py+91*s,11*s,fg);
-        label(fb,pitch,w,h,mono,"ESC                Exit application",px+28*s,py+116*s,11*s,fg);
-        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+160*s,12*s,aqua);
-        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+189*s,11*s,fg);
-        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+214*s,11*s,fg);
-        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+239*s,11*s,fg);
-        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+264*s,11*s,fg);
-        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+289*s,11*s,fg);
-        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+314*s,11*s,fg);
+        label(fb,pitch,w,h,mono,"F1                 Open settings",px+28*s,py+82*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"ESC                Exit application",px+28*s,py+104*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"TEXT               Insert characters",px+28*s,py+126*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"ARROWS             Move code cursor",px+28*s,py+148*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"ENTER              Insert new line",px+28*s,py+170*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"BACKSPACE / DEL    Delete character",px+28*s,py+192*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"TAB                Insert four spaces",px+28*s,py+214*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"HOME / END         Line start / end",px+28*s,py+236*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"PAGE UP / DOWN     Move by ten lines",px+28*s,py+258*s,10*s,fg);
+        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+292*s,12*s,aqua);
+        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+318*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+340*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+362*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+384*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+406*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+428*s,10*s,fg);
         fillRect(fb,pitch,w,h,px+pw-112*s,py+ph-48*s,94*s,34*s,rgb(24,70,66));
         label(fb,pitch,w,h,strong,"CLOSE",px+pw-88*s,py+ph-40*s,12*s,aqua);
-        label(fb,pitch,w,h,regular,"Mouse: click the gear icon again to reopen.",px+24*s,py+ph-42*s,10*s,muted);
     }
 
     char assetStatus[80];
