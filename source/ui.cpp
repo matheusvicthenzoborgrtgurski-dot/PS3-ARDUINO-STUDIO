@@ -33,43 +33,6 @@ static int mouseButtons = 0, previousMouseButtons = 0;
 static int keyboardConnected = 0, lastKeyCode = 0;
 static int settingsOpen = 0;
 
-static int logicalCoord(int v, int center, float scale, int offset)
-{
-    if (scale < 0.01f) scale = 1.0f;
-    return (int)(((float)(v - center - offset)) / scale + center);
-}
-
-void ui_open_settings(void)
-{
-    if (!settingsOpen) { settingsOpen = 1; invalidateDisplay(); }
-}
-
-void ui_set_mouse(int x, int y, int visible, int buttons)
-{
-    mouseX = x; mouseY = y; mouseVisible = visible;
-    mouseButtons = buttons;
-    if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
-        const int w = (int)display_width, h = (int)display_height;
-        const int s = h >= 1000 ? 2 : 1;
-        int lx = logicalCoord(mouseX, w/2, viewScale, (viewOffsetX*w)/100);
-        int ly = logicalCoord(mouseY, h/2, viewScale, (viewOffsetY*h)/100);
-        const int workTop = 90*s;
-        if (settingsOpen) {
-            const int pw = 560*s, ph = 430*s;
-            const int px = (w-pw)/2, py = (h-ph)/2;
-            if (lx >= px+pw-112*s && lx <= px+pw-18*s &&
-                ly >= py+ph-48*s && ly <= py+ph-12*s) {
-                settingsOpen = 0;
-                invalidateDisplay();
-            }
-        } else if (lx >= 5*s && lx <= 50*s &&
-                   ly >= workTop+278*s && ly <= workTop+326*s) {
-            settingsOpen = 1;
-            invalidateDisplay();
-        }
-    }
-    previousMouseButtons = mouseButtons;
-}
 static unsigned int dirtyFramebuffers = 3;
 static void invalidateDisplay(void) { dirtyFramebuffers = 3; }
 
@@ -109,6 +72,45 @@ static void saveDisplayConfig(void)
     if(f) { fprintf(f,"%d %d %d",(int)(viewScale*100.0f),viewOffsetX,viewOffsetY); fclose(f); }
 }
 static int scaledCoord(int v, int center, float scale) { return center + (int)((v-center)*scale); }
+
+static int logicalCoord(int v, int center, float scale, int offset)
+{
+    if (scale < 0.01f) scale = 1.0f;
+    return (int)(((float)(v - center - offset)) / scale + center);
+}
+
+void ui_open_settings(void)
+{
+    if (!settingsOpen) { settingsOpen = 1; invalidateDisplay(); }
+}
+
+void ui_set_mouse(int x, int y, int visible, int buttons)
+{
+    mouseX = x; mouseY = y; mouseVisible = visible;
+    mouseButtons = buttons;
+    if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
+        const int w = (int)display_width, h = (int)display_height;
+        const int s = h >= 1000 ? 2 : 1;
+        int lx = logicalCoord(mouseX, w/2, viewScale, (viewOffsetX*w)/100);
+        int ly = logicalCoord(mouseY, h/2, viewScale, (viewOffsetY*h)/100);
+        const int workTop = 90*s;
+        if (settingsOpen) {
+            const int pw = 560*s, ph = 430*s;
+            const int px = (w-pw)/2, py = (h-ph)/2;
+            if (lx >= px+pw-112*s && lx <= px+pw-18*s &&
+                ly >= py+ph-48*s && ly <= py+ph-12*s) {
+                settingsOpen = 0;
+                invalidateDisplay();
+            }
+        } else if (lx >= 5*s && lx <= 50*s &&
+                   ly >= workTop+278*s && ly <= workTop+326*s) {
+            settingsOpen = 1;
+            invalidateDisplay();
+        }
+    }
+    previousMouseButtons = mouseButtons;
+}
+
 
 static u32 rgb(u32 r, u32 g, u32 b) { return (r << 16) | (g << 8) | b; }
 static u32 blend(u32 dst, u32 src, u32 a);
