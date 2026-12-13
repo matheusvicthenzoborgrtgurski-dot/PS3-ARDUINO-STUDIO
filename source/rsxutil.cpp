@@ -25,13 +25,16 @@ u32 *color_buffer[2];
 
 static u32 sLabelVal = 1;
 
-static void waitFinish()
+static int waitFinish()
 {
+    if (!context) return 0;
     rsxSetWriteBackendLabel(context, GCM_LABEL_INDEX, sLabelVal);
     rsxFlushBuffer(context);
-    while (*(vu32*)gcmGetLabelAddress(GCM_LABEL_INDEX) != sLabelVal)
-        usleep(30);
+    volatile vu32 *label = (volatile vu32*)gcmGetLabelAddress(GCM_LABEL_INDEX);
+    unsigned int timeout = 10000;
+    while (*label != sLabelVal && timeout--) usleep(30);
     ++sLabelVal;
+    return timeout != 0;
 }
 
 static void waitRSXIdle()
@@ -105,8 +108,8 @@ void init_screen(void *host_addr, u32 size)
 
 void waitflip()
 {
-    while (gcmGetFlipStatus() != 0)
-        usleep(200);
+    unsigned int timeout = 2500;
+    while (gcmGetFlipStatus() != 0 && timeout--) usleep(200);
     gcmResetFlipStatus();
 }
 
@@ -119,7 +122,7 @@ void flip()
 
     gcmSetFlip(context, curr_fb);
     rsxFlushBuffer(context);
-    gcmSetWaitFlip(context);
+    waitflip();
 
     curr_fb ^= 1;
     setRenderTarget(curr_fb);
