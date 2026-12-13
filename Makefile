@@ -1,6 +1,9 @@
 # PSL1GHT application Makefile, based on the official blitting sample.
 .SUFFIXES:
 
+PROJECT_ROOT := $(CURDIR)
+export PKGFILES := $(PROJECT_ROOT)/package_files
+
 ifeq ($(strip $(PSL1GHT)),)
 $(error "Please set PSL1GHT in your environment. export PSL1GHT=<path>")
 endif
@@ -16,11 +19,11 @@ TITLE     := PS3 Arduino Studio
 APPID     := ARDUINO1
 CONTENTID := UP0001-$(APPID)_00-0000000000000000
 
-CFLAGS    = -Wall -Wextra -mcpu=cell $(MACHDEP) $(INCLUDE)
+CFLAGS    = -Wall -Wextra -mcpu=cell $(MACHDEP) $(INCLUDE) -I$(PS3DEV)/portlibs/ppu/include
 CXXFLAGS  = $(CFLAGS)
 LDFLAGS   = $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
-LIBS      := -lrsx -lgcm_sys -lio -lsysutil -lrt -llv2 -lm
+LIBS      := -L$(PS3DEV)/portlibs/ppu/lib -lfreetype -lrsx -lgcm_sys -lio -lsysutil -lrt -llv2 -lm
 LIBDIRS   :=
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
@@ -41,13 +44,18 @@ export LD := $(CXX)
 endif
 
 export OFILES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
-export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) $(LIBPSL1GHT_INC) -I$(CURDIR)/$(BUILD)
-export LIBPATHS := $(LIBPSL1GHT_LIB)
+export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) $(LIBPSL1GHT_INC) -I$(CURDIR)/$(BUILD) -I$(PS3DEV)/portlibs/ppu/include
+export LIBPATHS := $(LIBPSL1GHT_LIB) -L$(PS3DEV)/portlibs/ppu/lib
 
-.PHONY: $(BUILD) clean bin run pkg
+.PHONY: $(BUILD) clean bin run pkg stage-assets
 $(BUILD):
 	@[ -d $@ ] || mkdir -p $@
 	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile
+
+stage-assets:
+	@rm -rf "$(PROJECT_ROOT)/package_files/USRDIR/assets"
+	@mkdir -p "$(PROJECT_ROOT)/package_files/USRDIR"
+	@cp -R "$(PROJECT_ROOT)/assets" "$(PROJECT_ROOT)/package_files/USRDIR/assets"
 
 clean:
 	@echo clean ...
@@ -56,7 +64,7 @@ clean:
 run:
 	ps3load $(OUTPUT).self
 
-pkg: $(BUILD) $(OUTPUT).pkg
+pkg: stage-assets $(BUILD) $(OUTPUT).pkg
 
 else
 DEPENDS := $(OFILES:.o=.d)
