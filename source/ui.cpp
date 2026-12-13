@@ -325,6 +325,28 @@ void ui_draw(void)
     label(fb,pitch,w,h,strong,"READY",12*s,h-statusH+4*s,10*s,rgb(230,255,250));
     label(fb,pitch,w,h,regular,"Arduino Uno  |  C++  |  UTF-8",
           100*s,h-statusH+4*s,10*s,rgb(214,231,228));
+    label(fb,pitch,w,h,regular,
+          keyboardConnected ? "USB KEYBOARD READY" : "USB KEYBOARD NOT FOUND",
+          w-250*s,h-statusH+4*s,9*s,
+          keyboardConnected ? aqua : orange);
+    if(lastKeyCode > 0) {
+        char keyText[32];
+        sprintf(keyText,"KEY %d",lastKeyCode);
+        label(fb,pitch,w,h,mono,keyText,w-95*s,h-statusH+4*s,9*s,fg);
+    }
+
+    /* Hardware cursor drawn directly in framebuffer coordinates. */
+    if(mouseVisible) {
+        int cx=clampInt(mouseX,0,w-12), cy=clampInt(mouseY,0,h-18);
+        for(int yy=0; yy<17 && cy+yy<h; ++yy) {
+            int span=(yy<10)?(yy/2+1):(17-yy);
+            for(int xx=0; xx<span && cx+xx<w; ++xx) {
+                u32 col=(xx==0 || yy==0 || xx==span-1 || yy==16)
+                    ? rgb(5,8,12) : aqua;
+                fb[(cy+yy)*(pitch/4)+cx+xx]=col;
+            }
+        }
+    }
 
     if(calibrationOpen) {
         const int pw=430*s, ph=190*s, px=(w-pw)/2, py=(h-ph)/2;
