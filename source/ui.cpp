@@ -74,6 +74,29 @@ static char editorBuffer[4096] =
 static int editorLength = 0;
 static int editorCursor = 0;
 static int editorScrollLine = 0;
+static int editorSelectionStart = -1, editorSelectionEnd = -1;
+static char editorUndoBuffer[4096];
+static int editorUndoLength = 0, editorUndoCursor = 0, editorUndoValid = 0;
+static void editorSaveUndo(void)
+{
+    memcpy(editorUndoBuffer,editorBuffer,(size_t)editorLength+1);
+    editorUndoLength=editorLength; editorUndoCursor=editorCursor; editorUndoValid=1;
+}
+static void editorClearSelection(void)
+{
+    editorSelectionStart=-1; editorSelectionEnd=-1;
+}
+static int editorHasSelection(void)
+{
+    return editorSelectionStart>=0 && editorSelectionEnd>editorSelectionStart;
+}
+static void editorDeleteSelection(void)
+{
+    if(!editorHasSelection()) return;
+    int a=editorSelectionStart, b=editorSelectionEnd;
+    memmove(editorBuffer+a,editorBuffer+b,(size_t)(editorLength-b+1));
+    editorLength-=b-a; editorCursor=a; editorClearSelection(); invalidateEditor();
+}
 
 static int editorLineOf(int pos)
 {
@@ -99,25 +122,34 @@ static int editorLineEnd(int pos)
 }
 static void editorInsert(char ch)
 {
+    int selected=editorHasSelection();
+    if(!selected && editorLength >= (int)sizeof(editorBuffer)-1) return;
+    editorSaveUndo();
+    if(selected) editorDeleteSelection();
     if(editorLength >= (int)sizeof(editorBuffer)-1) return;
+    int oldLine=editorLineOf(editorCursor);
     memmove(editorBuffer+editorCursor+1,editorBuffer+editorCursor,
             (size_t)(editorLength-editorCursor+1));
     editorBuffer[editorCursor++]=ch;
     ++editorLength;
+    editorClearSelection();
     invalidateEditor();
 }
 static void editorBackspace(void)
 {
+    if(editorHasSelection()) { editorSaveUndo(); editorDeleteSelection(); return; }
     if(editorCursor<=0) return;
+    editorSaveUndo(); editorClearSelection();
     memmove(editorBuffer+editorCursor-1,editorBuffer+editorCursor,
             (size_t)(editorLength-editorCursor+1));
-    --editorCursor;
-    --editorLength;
+    --editorCursor; --editorLength;
     invalidateEditor();
 }
 static void editorDelete(void)
 {
+    if(editorHasSelection()) { editorSaveUndo(); editorDeleteSelection(); return; }
     if(editorCursor>=editorLength) return;
+    editorSaveUndo(); editorClearSelection();
     memmove(editorBuffer+editorCursor,editorBuffer+editorCursor+1,
             (size_t)(editorLength-editorCursor));
     --editorLength;
@@ -153,12 +185,22 @@ static void editorEnsureCursorVisible(void)
 static void handleEditorKey(int code,int raw)
 {
     if(settingsOpen || calibrationOpen) return;
+    /* ASCII control codes are delivered by the PS3 input-character mode. */
+    if(!raw && code==1) { editorSelectionStart=0; editorSelectionEnd=editorLength; editorCursor=editorLength; invalidateEditor(); return; }
+    if(!raw && code==26) {
+        if(editorUndoValid) {
+            memcpy(editorBuffer,editorUndoBuffer,(size_t)editorUndoLength+1);
+            editorLength=editorUndoLength; editorCursor=editorUndoCursor;
+            editorUndoValid=0; editorClearSelection(); invalidateEditor();
+        }
+        return;
+    }
     if(raw) {
         switch(code) {
-            case KB_RAWKEY_LEFT_ARROW: if(editorCursor>0) { --editorCursor; invalidateEditor(); } return;
-            case KB_RAWKEY_RIGHT_ARROW: if(editorCursor<editorLength) { ++editorCursor; invalidateEditor(); } return;
-            case KB_RAWKEY_UP_ARROW: editorMoveVertical(-1); return;
-            case KB_RAWKEY_DOWN_ARROW: editorMoveVertical(1); return;
+            case KB_RAWKEY_LEFT_ARROW: editorClearSelection(); if(editorCursor>0) { --editorCursor; invalidateEditor(); } return;
+            case KB_RAWKEY_RIGHT_ARROW: editorClearSelection(); if(editorCursor<editorLength) { ++editorCursor; invalidateEditor(); } return;
+            case KB_RAWKEY_UP_ARROW: editorClearSelection(); editorMoveVertical(-1); return;
+            case KB_RAWKEY_DOWN_ARROW: editorClearSelection(); editorMoveVertical(1); return;
             case KB_RAWKEY_HOME: { int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
             case KB_RAWKEY_END: { int p=editorLineEnd(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
             case KB_RAWKEY_PAGE_UP: for(int i=0;i<10;++i) editorMoveVertical(-1); return;
@@ -532,6 +574,15 @@ static void draw_editor_content(void)
         if(count>180) count=180;
         if(count>0) memcpy(lineText,editorBuffer+pos,(size_t)count);
         lineText[count]=0;
+        if(editorHasSelection()) {
+            int selA=editorSelectionStart>pos?editorSelectionStart:pos;
+            int selB=editorSelectionEnd<end?editorSelectionEnd:end;
+            if(selB>selA) {
+                int sx=codeX+(selA-pos)*9*s;
+                int sw=(selB-selA)*9*s;
+                fillRect(fb,pitch,w,h,sx,yy+1*s,sw,lineH-2*s,rgb(47,91,112));
+            }
+        }
         label(fb,pitch,w,h,mono,lineText,codeX,yy,fs,fg);
         if(cursorLine==editorScrollLine+visibleLine) {
             int cx=codeX+cursorColumn*9*s;
