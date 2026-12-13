@@ -418,8 +418,8 @@ void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int 
     static int wasTriangle=0,wasLeft=0,wasRight=0,wasUp=0,wasDown=0,wasL1=0,wasR1=0,wasCircle=0;
     if(triangle&&!wasTriangle) { calibrationOpen=!calibrationOpen; invalidateDisplay(); if(!calibrationOpen) saveDisplayConfig(); }
     if(calibrationOpen) {
-        if(l1&&!wasL1) calibrationItem=(calibrationItem+2)%3;
-        if(r1&&!wasR1) calibrationItem=(calibrationItem+1)%3;
+        if(l1&&!wasL1) { calibrationItem=(calibrationItem+2)%3; invalidateDisplay(); }
+        if(r1&&!wasR1) { calibrationItem=(calibrationItem+1)%3; invalidateDisplay(); }
         int delta=(right&&!wasRight)||(up&&!wasUp)?1:((left&&!wasLeft)||(down&&!wasDown)?-1:0);
         if(delta) {
             if(calibrationItem==0) viewScale=(float)clampInt((int)(viewScale*100.0f)+delta,70,100)/100.0f;
