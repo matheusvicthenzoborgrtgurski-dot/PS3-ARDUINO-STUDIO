@@ -283,12 +283,18 @@ static void editorHandleMouse(int logicalX,int logicalY,int buttons)
     if(released) editorMouseDragActive=0;
 }
 
+static int keyboardCtrlDown = 0;
+void ui_set_modifiers(int ctrlDown) { keyboardCtrlDown = ctrlDown != 0; }
+
 static void handleEditorKey(int code,int raw)
 {
     if(settingsOpen || calibrationOpen) return;
-    /* ASCII control codes are delivered by the PS3 input-character mode. */
-    if(!raw && code==1) { editorSelectionStart=0; editorSelectionEnd=editorLength; editorCursor=editorLength; invalidateEditor(); return; }
-    if(!raw && code==26) {
+    /* In ASCII mode PSL1GHT reports the character and modifier state separately. */
+    if((keyboardCtrlDown && (code=='a' || code=='A')) || (!raw && code==1)) {
+        editorSelectionStart=0; editorSelectionEnd=editorLength;
+        editorCursor=editorLength; invalidateEditor(); return;
+    }
+    if((keyboardCtrlDown && (code=='z' || code=='Z')) || (!raw && code==26)) {
         if(editorUndoValid) {
             memcpy(editorBuffer,editorUndoBuffer,(size_t)editorUndoLength+1);
             editorLength=editorUndoLength; editorCursor=editorUndoCursor;
