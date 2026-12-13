@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <string.h>
+#include <stdio.h>
 #include <ppu-types.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
