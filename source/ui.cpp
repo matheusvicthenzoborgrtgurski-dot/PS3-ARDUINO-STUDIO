@@ -15,6 +15,18 @@ extern const unsigned char ps3_inter_regular_start[], ps3_inter_regular_end[];
 extern const unsigned char ps3_inter_medium_start[], ps3_inter_medium_end[];
 extern const unsigned char ps3_inter_semibold_start[], ps3_inter_semibold_end[];
 extern const unsigned char ps3_go_mono_start[], ps3_go_mono_end[];
+extern const unsigned char ps3_icon_files_start[], ps3_icon_files_end[];
+extern const unsigned char ps3_icon_boards_start[], ps3_icon_boards_end[];
+extern const unsigned char ps3_icon_libraries_start[], ps3_icon_libraries_end[];
+extern const unsigned char ps3_icon_search_start[], ps3_icon_search_end[];
+extern const unsigned char ps3_icon_debug_start[], ps3_icon_debug_end[];
+extern const unsigned char ps3_icon_serial_start[], ps3_icon_serial_end[];
+extern const unsigned char ps3_icon_settings_start[], ps3_icon_settings_end[];
+extern const unsigned char ps3_icon_verify_start[], ps3_icon_verify_end[];
+extern const unsigned char ps3_icon_upload_start[], ps3_icon_upload_end[];
+extern const unsigned char ps3_icon_folder_start[], ps3_icon_folder_end[];
+extern const unsigned char ps3_icon_new_file_start[], ps3_icon_new_file_end[];
+}
 
 static int mouseX = 640, mouseY = 360, mouseVisible = 0;
 static int keyboardConnected = 0, lastKeyCode = 0;
