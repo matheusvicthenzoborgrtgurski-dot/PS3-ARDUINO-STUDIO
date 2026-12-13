@@ -159,8 +159,6 @@ int ui_init(void)
     }
     FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Medium.otf", 0, &mediumFace);
     FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-SemiBold.otf", 0, &semiFace);
-    if (!mediumFace) mediumFace = regularFace;
-    if (!semiFace) semiFace = mediumFace ? mediumFace : regularFace;
     if (FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Go-Mono-Regular.ttf",
                     0, &monoFace) != 0) monoFace = regularFace;
     fontsReady = 1;
