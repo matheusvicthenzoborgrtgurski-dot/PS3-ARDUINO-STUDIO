@@ -38,6 +38,46 @@ jobs:
               print(f"Converted {source.name}: {width}x{height}")
           PY
 
+      - name: Embed fonts and converted icons into the PS3 executable
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          entries = [
+              ("ps3_inter_regular", "assets/fonts/Inter-Regular.otf"),
+              ("ps3_inter_medium", "assets/fonts/Inter-Medium.otf"),
+              ("ps3_inter_semibold", "assets/fonts/Inter-SemiBold.otf"),
+              ("ps3_go_mono", "assets/fonts/Go-Mono-Regular.ttf"),
+              ("ps3_icon_files", "assets/icons/files.rgba"),
+              ("ps3_icon_boards", "assets/icons/boards.rgba"),
+              ("ps3_icon_libraries", "assets/icons/libraries.rgba"),
+              ("ps3_icon_search", "assets/icons/search.rgba"),
+              ("ps3_icon_debug", "assets/icons/debug.rgba"),
+              ("ps3_icon_serial", "assets/icons/serial.rgba"),
+              ("ps3_icon_settings", "assets/icons/settings.rgba"),
+              ("ps3_icon_verify", "assets/icons/verify.rgba"),
+              ("ps3_icon_upload", "assets/icons/upload.rgba"),
+              ("ps3_icon_folder", "assets/icons/folder.rgba"),
+              ("ps3_icon_new_file", "assets/icons/new-file.rgba"),
+          ]
+
+          lines = [".section .rodata"]
+          for symbol, path in entries:
+              if not Path(path).is_file():
+                  raise SystemExit(f"Missing embedded asset: {path}")
+              lines += [
+                  ".balign 16",
+                  f".global {symbol}_start",
+                  f"{symbol}_start:",
+                  f'.incbin "../{path}"',
+                  f".global {symbol}_end",
+                  f"{symbol}_end:",
+              ]
+
+          Path("source/embedded_assets.S").write_text("\\n".join(lines) + "\\n")
+          print(f"Generated embedded_assets.S with {len(entries)} embedded assets")
+          PY
+
       - name: Download official PS3DEV SDK bundle
         env:
           GH_TOKEN: ${{ github.token }}
