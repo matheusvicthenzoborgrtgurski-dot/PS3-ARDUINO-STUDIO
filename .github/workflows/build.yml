@@ -20,7 +20,23 @@ jobs:
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gh curl file
+          sudo apt-get install -y gh curl file python3-pil
+
+      - name: Convert PNG interface icons to PS3-ready RGBA assets
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          folder = Path("assets/icons")
+          for source in sorted(folder.glob("*.png")):
+              image = Image.open(source).convert("RGBA")
+              width, height = image.size
+              if width > 128 or height > 128:
+                  raise SystemExit(f"Icon too large: {source} ({width}x{height})")
+              header = b"RGBA" + width.to_bytes(2, "big") + height.to_bytes(2, "big")
+              (folder / (source.stem + ".rgba")).write_bytes(header + image.tobytes())
+              print(f"Converted {source.name}: {width}x{height}")
+          PY
 
       - name: Download official PS3DEV SDK bundle
         env:
