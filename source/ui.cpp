@@ -175,21 +175,27 @@ static int editorLineEnd(int pos)
     while(pos<editorLength && editorBuffer[pos]!='\n') ++pos;
     return pos;
 }
-static void editorInsert(char ch)
-{
-    int selected=editorHasSelection();
-    if(!selected && editorLength >= (int)sizeof(editorBuffer)-1) return;
-    editorSaveUndo();
-    if(selected) editorDeleteSelection();
-    if(editorLength >= (int)sizeof(editorBuffer)-1) return;
+static int utf8Bytes(unsigned char c) { return c<0x80?1:((c&0xE0)==0xC0?2:((c&0xF0)==0xE0?3:((c&0xF8)==0xF0?4:1))); }
+static int utf8Next(const char *s,int p,int end) { if(p>=end)return end; int n=utf8Bytes((unsigned char)s[p]); if(p+n>end)n=end-p; return p+n; }
+static int utf8Prev(const char *s,int p) { if(p<=0)return 0; --p; while(p>0 && (((unsigned char)s[p]&0xC0)==0x80))--p; return p; }
+static int utf8Count(const char *s,int a,int b) { int n=0; if(a<0)a=0; if(b<a)b=a; while(a<b){a=utf8Next(s,a,b);++n;} return n; }
+static int utf8OffsetForColumn(const char *s,int a,int b,int column) { int n=0; while(a<b && n<column){a=utf8Next(s,a,b);++n;} return a; }
+static int utf8Encode(int cp,char out[4]) {
+    if(cp<0x80){out[0]=(char)cp;return 1;}
+    if(cp<0x800){out[0]=(char)(0xC0|(cp>>6));out[1]=(char)(0x80|(cp&63));return 2;}
+    if(cp<0x10000){out[0]=(char)(0xE0|(cp>>12));out[1]=(char)(0x80|((cp>>6)&63));out[2]=(char)(0x80|(cp&63));return 3;}
+    if(cp<=0x10FFFF){out[0]=(char)(0xF0|(cp>>18));out[1]=(char)(0x80|((cp>>12)&63));out[2]=(char)(0x80|((cp>>6)&63));out[3]=(char)(0x80|(cp&63));return 4;}
+    return 0;
+}
+static void editorInsertCodepoint(int cp) {
+    char bytes[4]; int n=utf8Encode(cp,bytes); if(n<=0)return;
+    int selected=editorHasSelection(), removeCount=selected?editorSelectionEnd-editorSelectionStart:0;
+    if(editorLength-removeCount+n >= (int)sizeof(editorBuffer))return;
+    editorSaveUndo(); if(selected)editorDeleteSelection();
     int oldLine=editorLineOf(editorCursor);
-    memmove(editorBuffer+editorCursor+1,editorBuffer+editorCursor,
-            (size_t)(editorLength-editorCursor+1));
-    editorBuffer[editorCursor++]=ch;
-    ++editorLength;
-    editorClearSelection();
-    if(selected || ch=='\n') invalidateEditor();
-    else invalidateEditorLine(oldLine);
+    memmove(editorBuffer+editorCursor+n,editorBuffer+editorCursor,(size_t)(editorLength-editorCursor+1));
+    memcpy(editorBuffer+editorCursor,bytes,(size_t)n); editorCursor+=n; editorLength+=n;
+    editorClearSelection(); if(selected)invalidateEditor(); else invalidateEditorLine(oldLine);
 }
 static void editorInsertNewline(void)
 {
@@ -260,10 +266,10 @@ static void editorBackspace(void)
     if(editorCursor<=0) return;
     editorSaveUndo(); editorClearSelection();
     int oldLine=editorLineOf(editorCursor);
-    int joinsLines=(editorBuffer[editorCursor-1]=='\n');
-    memmove(editorBuffer+editorCursor-1,editorBuffer+editorCursor,
-            (size_t)(editorLength-editorCursor+1));
-    --editorCursor; --editorLength;
+    int previous=utf8Prev(editorBuffer,editorCursor);
+    int joinsLines=(editorBuffer[previous]=='\n');
+    memmove(editorBuffer+previous,editorBuffer+editorCursor,(size_t)(editorLength-editorCursor+1));
+    editorLength-=editorCursor-previous; editorCursor=previous;
     if(joinsLines) invalidateEditor(); else invalidateEditorLine(oldLine);
 }
 static void editorDelete(void)
@@ -272,10 +278,10 @@ static void editorDelete(void)
     if(editorCursor>=editorLength) return;
     editorSaveUndo(); editorClearSelection();
     int oldLine=editorLineOf(editorCursor);
+    int next=utf8Next(editorBuffer,editorCursor,editorLength);
     int splitsLines=(editorBuffer[editorCursor]=='\n');
-    memmove(editorBuffer+editorCursor,editorBuffer+editorCursor+1,
-            (size_t)(editorLength-editorCursor));
-    --editorLength;
+    memmove(editorBuffer+editorCursor,editorBuffer+next,(size_t)(editorLength-next+1));
+    editorLength-=next-editorCursor;
     if(splitsLines) invalidateEditor(); else invalidateEditorLine(oldLine);
 }
 static void editorMoveVertical(int direction)
@@ -283,20 +289,20 @@ static void editorMoveVertical(int direction)
     int oldLine=editorLineOf(editorCursor);
     int oldScroll=editorScrollLine;
     int start=editorLineStart(editorCursor);
-    int column=editorCursor-start;
+    int column=utf8Count(editorBuffer,start,editorCursor);
     if(direction<0) {
         if(start==0) return;
         int prevEnd=start-1;
         int prevStart=editorLineStart(prevEnd);
-        int prevLen=prevEnd-prevStart;
-        editorCursor=prevStart+(column<prevLen?column:prevLen);
+        int prevLen=utf8Count(editorBuffer,prevStart,prevEnd);
+        editorCursor=utf8OffsetForColumn(editorBuffer,prevStart,prevEnd,column<prevLen?column:prevLen);
     } else {
         int end=editorLineEnd(editorCursor);
         if(end>=editorLength) return;
         int nextStart=end+1;
         int nextEnd=editorLineEnd(nextStart);
-        int nextLen=nextEnd-nextStart;
-        editorCursor=nextStart+(column<nextLen?column:nextLen);
+        int nextLen=utf8Count(editorBuffer,nextStart,nextEnd);
+        editorCursor=utf8OffsetForColumn(editorBuffer,nextStart,nextEnd,column<nextLen?column:nextLen);
     }
     editorEnsureCursorVisible();
     if(oldScroll!=editorScrollLine) invalidateEditor();
@@ -328,8 +334,8 @@ static int editorPositionAtMouse(int logicalX,int logicalY)
     int charW=(editorFontSize*9+7)/14; if(charW<6) charW=6;
     int column=(logicalX-codeX)/(charW*scale);
     if(column<0) column=0;
-    if(column>end-pos) column=end-pos;
-    return pos+column;
+    int columns=utf8Count(editorBuffer,pos,end); if(column>columns)column=columns;
+    return utf8OffsetForColumn(editorBuffer,pos,end,column);
 }
 
 static void editorInvalidateVisibleRange(int a,int b)
@@ -439,8 +445,8 @@ static void editorDialogOpen(int mode)
     invalidateDisplay();
 }
 static void editorDialogClose(void) { editorDialogMode=0; invalidateDisplay(); }
-static int keyboardCtrlDown = 0;
-void ui_set_modifiers(int ctrlDown) { keyboardCtrlDown = ctrlDown != 0; }
+static int keyboardCtrlDown=0, keyboardShiftDown=0, keyboardAltGrDown=0;
+void ui_set_modifiers(int ctrlDown,int shiftDown,int altGrDown) { keyboardCtrlDown=ctrlDown!=0; keyboardShiftDown=shiftDown!=0; keyboardAltGrDown=altGrDown!=0; }
 
 static void handleEditorKey(int code,int raw)
 {
@@ -456,7 +462,7 @@ static void handleEditorKey(int code,int raw)
                 return;
             }
             if(code==KB_RAWKEY_TAB && editorDialogMode==2) { editorDialogFocus=1-editorDialogFocus; invalidateDisplay(); return; }
-            if(code==KB_RAWKEY_BS || code==KB_RAWKEY_DELETE) { int n=(int)strlen(field); if(n>0) field[n-1]=0; invalidateDisplay(); return; }
+            if(code==KB_RAWKEY_BS || code==KB_RAWKEY_DELETE) { int n=(int)strlen(field); if(n>0) field[utf8Prev(field,n)]=0; invalidateDisplay(); return; }
             return;
         }
         if(code=='\r' || code=='\n') {
@@ -466,8 +472,8 @@ static void handleEditorKey(int code,int raw)
             return;
         }
         if(code=='\t' && editorDialogMode==2) { editorDialogFocus=1-editorDialogFocus; invalidateDisplay(); return; }
-        if((code=='\b'||code==127)) { int n=(int)strlen(field); if(n>0) field[n-1]=0; invalidateDisplay(); return; }
-        if(code>=32 && code<=126) { int n=(int)strlen(field); if(n<cap-1) { field[n]=(char)code; field[n+1]=0; invalidateDisplay(); } }
+        if((code=='\b'||code==127)) { int n=(int)strlen(field); if(n>0) field[utf8Prev(field,n)]=0; invalidateDisplay(); return; }
+        if(code>=32 && code<=0x10FFFF) { char bytes[4]; int add=utf8Encode(code,bytes), n=(int)strlen(field); if(add>0 && n+add<cap) { memcpy(field+n,bytes,(size_t)add); field[n+add]=0; invalidateDisplay(); } }
         return;
     }
     if(settingsOpen || calibrationOpen) return;
@@ -490,8 +496,8 @@ static void handleEditorKey(int code,int raw)
     if(keyboardCtrlDown && (code=='-' || code=='_')) { if(editorFontSize>10) --editorFontSize; invalidateEditor(); return; }
     if(raw) {
         switch(code) {
-            case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor>0) --editorCursor; if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
-            case KB_RAWKEY_RIGHT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor<editorLength) ++editorCursor; if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
+            case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor>0) editorCursor=utf8Prev(editorBuffer,editorCursor); if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
+            case KB_RAWKEY_RIGHT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor<editorLength) editorCursor=utf8Next(editorBuffer,editorCursor,editorLength); if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
             case KB_RAWKEY_UP_ARROW: { int had=editorHasSelection(); editorClearSelection(); editorMoveVertical(-1); if(had) invalidateEditor(); return; }
             case KB_RAWKEY_DOWN_ARROW: { int had=editorHasSelection(); editorClearSelection(); editorMoveVertical(1); if(had) invalidateEditor(); return; }
             case KB_RAWKEY_HOME: { int had=editorHasSelection(); editorClearSelection(); int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p; if(had) invalidateEditor(); else invalidateEditorLine(editorLineOf(editorCursor));} else if(had) invalidateEditor(); return; }
@@ -508,7 +514,7 @@ static void handleEditorKey(int code,int raw)
     if(code=='\r' || code=='\n') { editorInsertNewline(); return; }
     if(code=='\b' || code==127) { editorBackspace(); return; }
     if(code=='\t') { editorInsertSpaces(4); return; }
-    if(code>=32 && code<=126) editorInsert((char)code);
+    if(code>=32 && code<=0x10FFFF) editorInsertCodepoint(code);
 }
 
 void ui_handle_key(int code, int raw)
@@ -804,9 +810,13 @@ static void drawText(u32 *fb, int pitch, int w, int h, FT_Face face,
     FT_Set_Pixel_Sizes(face, 0, (FT_UInt)size);
     int penX = x, stride = pitch / 4;
     while (*str) {
-        unsigned char ch = (unsigned char)*str++;
-        if (ch < 32) continue;
-        if (FT_Load_Char(face, ch, FT_LOAD_DEFAULT) != 0) continue;
+        unsigned char ch=(unsigned char)*str++;
+        if(ch<32)continue;
+        unsigned int cp=ch;
+        if(ch>=0xC2 && ch<=0xDF && ((unsigned char)str[0]&0xC0)==0x80) { cp=((ch&31)<<6)|((unsigned char)str[0]&63); ++str; }
+        else if(ch>=0xE0 && ch<=0xEF && ((unsigned char)str[0]&0xC0)==0x80 && ((unsigned char)str[1]&0xC0)==0x80) { cp=((ch&15)<<12)|(((unsigned char)str[0]&63)<<6)|((unsigned char)str[1]&63); str+=2; }
+        else if(ch>=0xF0 && ch<=0xF7 && ((unsigned char)str[0]&0xC0)==0x80 && ((unsigned char)str[1]&0xC0)==0x80 && ((unsigned char)str[2]&0xC0)==0x80) { cp=((ch&7)<<18)|(((unsigned char)str[0]&63)<<12)|(((unsigned char)str[1]&63)<<6)|((unsigned char)str[2]&63); str+=3; }
+        if(FT_Load_Char(face,(FT_ULong)cp,FT_LOAD_DEFAULT)!=0)continue;
         if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) continue;
         FT_Bitmap *bm = &face->glyph->bitmap;
         int left = penX + face->glyph->bitmap_left;
@@ -876,8 +886,8 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
         int selA=editorSelectionStart>pos?editorSelectionStart:pos;
         int selB=editorSelectionEnd<end?editorSelectionEnd:end;
         if(selB>selA) {
-            int sx=codeX+(selA-pos)*charW*scale;
-            int sw=(selB-selA)*charW*scale;
+            int sx=codeX+utf8Count(editorBuffer,pos,selA)*charW*scale;
+            int sw=utf8Count(editorBuffer,selA,selB)*charW*scale;
             fillRect(fb,pitch,w,h,sx,yy+scale,sw,lineH-2*scale,rgb(47,91,112));
         }
     }
@@ -913,7 +923,7 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
                 ++finish;
             }
         } else if(ch=='/' && i+1<count && lineText[i+1]=='/') {
-            tokenColor=rgb(112,132,145); finish=count;
+            tokenColor=rgb(170,195,215); finish=count;
         } else if(ch=='/' && i+1<count && lineText[i+1]=='*') {
             tokenColor=rgb(112,132,145); finish=i+2; inBlockComment=1;
             while(finish<count) {
@@ -959,11 +969,11 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
         char token[192];
         int n=finish-start; if(n>190) n=190;
         memcpy(token,lineText+start,(size_t)n); token[n]=0;
-        label(fb,pitch,w,h,mono,token,codeX+start*charW*scale,yy,fs,tokenColor);
+        label(fb,pitch,w,h,mono,token,codeX+utf8Count(lineText,0,start)*charW*scale,yy,fs,tokenColor);
         i=finish;
     }
     if(editorLineOf(editorCursor)==targetLine) {
-        int column=editorCursor-editorLineStart(editorCursor);
+        int column=utf8Count(editorBuffer,editorLineStart(editorCursor),editorCursor);
         int cx=codeX+column*charW*scale;
         fillRect(fb,pitch,w,h,cx,yy+2*scale,2*scale,lineH-4*scale,rgb(70,255,220));
     }
