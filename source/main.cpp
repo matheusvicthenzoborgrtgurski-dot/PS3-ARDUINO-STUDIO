@@ -38,7 +38,13 @@ int main(int argc, const char *argv[])
         ioPadGetInfo(&padinfo);
         for (int i = 0; i < MAX_PADS; ++i) {
             if (!padinfo.status[i]) continue;
-            if (ioPadGetData(i, &paddata) == 0 && paddata.BTN_CROSS) running = 0;
+
+            if (ioPadGetData(i, &paddata) == 0) {
+                ui_handle_input(paddata.BTN_TRIANGLE,paddata.BTN_LEFT,paddata.BTN_RIGHT,
+                                paddata.BTN_UP,paddata.BTN_DOWN,paddata.BTN_L1,
+                                paddata.BTN_R1,paddata.BTN_CIRCLE);
+                if (paddata.BTN_CROSS) running = 0;
+            }
         }
         setRenderTarget(curr_fb);
         ui_draw();
