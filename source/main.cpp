@@ -103,6 +103,8 @@ int main(int argc, const char *argv[])
                 u16 key = kbData.keycode[k];
                 int raw = (key & KB_RAWDAT) != 0;
                 int code = raw ? (int)(key & ~KB_RAWDAT) : (int)key;
+                int ctrlDown = kbData.mkey.l_ctrl || kbData.mkey.r_ctrl;
+                ui_set_modifiers(ctrlDown);
                 if (raw && code == KB_RAWKEY_ESC) {
                     running = 0;
                     break;
