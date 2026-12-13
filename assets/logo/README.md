@@ -1,0 +1,1 @@
+Logotipo do aplicativo.
