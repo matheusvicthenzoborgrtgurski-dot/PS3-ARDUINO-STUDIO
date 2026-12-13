@@ -32,7 +32,7 @@ int main(int argc, const char *argv[])
     init_screen(host_addr, HOST_SIZE);
     ioPadInit(7);
     const int mouseReady = (ioMouseInit(1) == 0);
-    const int keyboardReady = (ioKbInit(1) == 0);
+    const int keyboardReady = (ioKbInit(MAX_KB_PORT_NUM) == 0);
     if (keyboardReady) {
         /* Match PS3 AI: configure and clear every supported keyboard port. */
         for (u32 port = 0; port < MAX_KB_PORT_NUM; ++port) {
@@ -65,7 +65,7 @@ int main(int argc, const char *argv[])
                 }
             }
             if (keyboardReady && ioKbGetInfo(&kbInfo) == 0) {
-                for (int port=0; port<MAX_KEYBOARDS; ++port) {
+                for (int port=0; port<MAX_KB_PORT_NUM; ++port) {
                     if (kbInfo.status[port] == 1) {
                         keyboardPort = port;
                         break;
