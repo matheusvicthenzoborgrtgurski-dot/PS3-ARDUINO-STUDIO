@@ -446,7 +446,52 @@ static void editorDialogOpen(int mode)
 }
 static void editorDialogClose(void) { editorDialogMode=0; invalidateDisplay(); }
 static int keyboardCtrlDown=0, keyboardShiftDown=0, keyboardAltGrDown=0;
+static int editorShiftAnchor=-1;
 void ui_set_modifiers(int ctrlDown,int shiftDown,int altGrDown) { keyboardCtrlDown=ctrlDown!=0; keyboardShiftDown=shiftDown!=0; keyboardAltGrDown=altGrDown!=0; }
+
+static void editorFinishShiftMove(int anchor)
+{
+    if(keyboardShiftDown) {
+        if(editorShiftAnchor<0) editorShiftAnchor=anchor;
+        if(editorCursor<editorShiftAnchor) { editorSelectionStart=editorCursor; editorSelectionEnd=editorShiftAnchor; }
+        else if(editorCursor>editorShiftAnchor) { editorSelectionStart=editorShiftAnchor; editorSelectionEnd=editorCursor; }
+        else editorClearSelection();
+    } else {
+        editorShiftAnchor=-1;
+        editorClearSelection();
+    }
+    invalidateEditor();
+}
+static void editorMoveHorizontalKey(int direction)
+{
+    if(!keyboardShiftDown && editorHasSelection()) {
+        editorCursor=direction<0?editorSelectionStart:editorSelectionEnd;
+        editorShiftAnchor=-1; editorClearSelection(); invalidateEditor(); return;
+    }
+    int anchor=editorCursor;
+    if(keyboardShiftDown && editorShiftAnchor>=0) anchor=editorShiftAnchor;
+    if(direction<0 && editorCursor>0) editorCursor=utf8Prev(editorBuffer,editorCursor);
+    else if(direction>0 && editorCursor<editorLength) editorCursor=utf8Next(editorBuffer,editorCursor,editorLength);
+    editorFinishShiftMove(anchor);
+}
+static void editorMoveVerticalKey(int direction)
+{
+    int anchor=editorCursor;
+    if(keyboardShiftDown && editorShiftAnchor>=0) anchor=editorShiftAnchor;
+    if(!keyboardShiftDown) { editorShiftAnchor=-1; editorClearSelection(); }
+    editorMoveVertical(direction);
+    editorFinishShiftMove(anchor);
+}
+static void editorMoveHomeEndKey(int toEnd)
+{
+    int anchor=editorCursor;
+    if(keyboardShiftDown && editorShiftAnchor>=0) anchor=editorShiftAnchor;
+    if(!keyboardShiftDown) { editorShiftAnchor=-1; editorClearSelection(); }
+    if(keyboardCtrlDown) editorCursor=toEnd?editorLength:0;
+    else editorCursor=toEnd?editorLineEnd(editorCursor):editorLineStart(editorCursor);
+    editorEnsureCursorVisible();
+    editorFinishShiftMove(anchor);
+}
 
 static void handleEditorKey(int code,int raw)
 {
@@ -496,12 +541,12 @@ static void handleEditorKey(int code,int raw)
     if(keyboardCtrlDown && (code=='-' || code=='_')) { if(editorFontSize>10) --editorFontSize; invalidateEditor(); return; }
     if(raw) {
         switch(code) {
-            case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor>0) editorCursor=utf8Prev(editorBuffer,editorCursor); if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
-            case KB_RAWKEY_RIGHT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor<editorLength) editorCursor=utf8Next(editorBuffer,editorCursor,editorLength); if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
-            case KB_RAWKEY_UP_ARROW: { int had=editorHasSelection(); editorClearSelection(); editorMoveVertical(-1); if(had) invalidateEditor(); return; }
-            case KB_RAWKEY_DOWN_ARROW: { int had=editorHasSelection(); editorClearSelection(); editorMoveVertical(1); if(had) invalidateEditor(); return; }
-            case KB_RAWKEY_HOME: { int had=editorHasSelection(); editorClearSelection(); int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p; if(had) invalidateEditor(); else invalidateEditorLine(editorLineOf(editorCursor));} else if(had) invalidateEditor(); return; }
-            case KB_RAWKEY_END: { int had=editorHasSelection(); editorClearSelection(); int p=editorLineEnd(editorCursor); if(p!=editorCursor){editorCursor=p; if(had) invalidateEditor(); else invalidateEditorLine(editorLineOf(editorCursor));} else if(had) invalidateEditor(); return; }
+            case KB_RAWKEY_LEFT_ARROW: editorMoveHorizontalKey(-1); return;
+            case KB_RAWKEY_RIGHT_ARROW: editorMoveHorizontalKey(1); return;
+            case KB_RAWKEY_UP_ARROW: editorMoveVerticalKey(-1); return;
+            case KB_RAWKEY_DOWN_ARROW: editorMoveVerticalKey(1); return;
+            case KB_RAWKEY_HOME: editorMoveHomeEndKey(0); return;
+            case KB_RAWKEY_END: editorMoveHomeEndKey(1); return;
             case KB_RAWKEY_PAGE_UP: for(int i=0;i<10;++i) editorMoveVertical(-1); return;
             case KB_RAWKEY_PAGE_DOWN: for(int i=0;i<10;++i) editorMoveVertical(1); return;
             case KB_RAWKEY_BS: editorBackspace(); return;
