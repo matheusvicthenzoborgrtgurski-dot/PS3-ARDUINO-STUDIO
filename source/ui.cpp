@@ -34,7 +34,7 @@ static int mouseButtons = 0, previousMouseButtons = 0;
 static int keyboardConnected = 0;
 static int settingsOpen = 0;
 
-static int editorScrollLine;
+static int editorScrollLine = 0;
 static void editorEnsureCursorVisible(void);
 static unsigned int dirtyFramebuffers = 3;
 static unsigned int editorDirtyFramebuffers = 0;
@@ -84,7 +84,6 @@ static char editorBuffer[4096] =
     "}\n";
 static int editorLength = 0;
 static int editorCursor = 0;
-static int editorScrollLine = 0;
 static int editorSelectionStart = -1, editorSelectionEnd = -1;
 static char editorUndoBuffer[4096];
 static int editorUndoLength = 0, editorUndoCursor = 0, editorUndoValid = 0;
