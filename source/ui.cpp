@@ -92,6 +92,11 @@ struct EditorSnapshot { char text[4096]; int length; int cursor; };
 static EditorSnapshot editorUndoHistory[EDITOR_HISTORY_LIMIT];
 static EditorSnapshot editorRedoHistory[EDITOR_HISTORY_LIMIT];
 static int editorUndoCount=0, editorRedoCount=0;
+static int editorFontSize=14;
+static int editorDialogMode=0; /* 0 none, 1 find, 2 replace, 3 go-to-line */
+static int editorDialogFocus=0;
+static char editorFindText[64]={0}, editorReplaceText[64]={0}, editorLineText[16]={0};
+static int editorLastFind=-1;
 static void editorCapture(EditorSnapshot *snap)
 {
     memcpy(snap->text,editorBuffer,(size_t)editorLength+1);
@@ -208,6 +213,20 @@ static void editorInsertNewline(void)
         editorBuffer[editorCursor++]=' '; ++editorLength;
     }
     editorClearSelection(); invalidateEditor();
+}
+static void editorInsertSpaces(int count)
+{
+    if(count<=0) return;
+    int selected=editorHasSelection();
+    int removeCount=selected?editorSelectionEnd-editorSelectionStart:0;
+    if(editorLength-removeCount+count >= (int)sizeof(editorBuffer)) return;
+    editorSaveUndo();
+    if(selected) editorDeleteSelection();
+    int oldLine=editorLineOf(editorCursor);
+    memmove(editorBuffer+editorCursor+count,editorBuffer+editorCursor,(size_t)(editorLength-editorCursor+1));
+    for(int i=0;i<count;++i) editorBuffer[editorCursor++]=' ';
+    editorLength+=count; editorClearSelection();
+    if(selected) invalidateEditor(); else invalidateEditorLine(oldLine);
 }
 static void editorBackspace(void)
 {
@@ -345,11 +364,85 @@ static void editorHandleMouse(int logicalX,int logicalY,int buttons)
     if(released) editorMouseDragActive=0;
 }
 
+static int editorFindNext(void)
+{
+    int n=(int)strlen(editorFindText);
+    if(n<=0 || n>editorLength) return 0;
+    int start=editorCursor;
+    for(int pass=0;pass<2;++pass) {
+        int from=pass?0:start;
+        int to=pass?start:editorLength-n;
+        for(int i=from;i<=to;++i) if(!memcmp(editorBuffer+i,editorFindText,(size_t)n)) {
+            editorSelectionStart=i; editorSelectionEnd=i+n; editorCursor=i+n;
+            editorEnsureCursorVisible(); invalidateEditor(); editorLastFind=i; return 1;
+        }
+    }
+    return 0;
+}
+static int editorReplaceAll(void)
+{
+    int findLen=(int)strlen(editorFindText), replaceLen=(int)strlen(editorReplaceText);
+    if(findLen<=0) return 0;
+    char output[4096]; int in=0,out=0,replaced=0;
+    while(in<editorLength) {
+        if(in+findLen<=editorLength && !memcmp(editorBuffer+in,editorFindText,(size_t)findLen)) {
+            if(out+replaceLen >= (int)sizeof(output)) return -1;
+            memcpy(output+out,editorReplaceText,(size_t)replaceLen); out+=replaceLen; in+=findLen; ++replaced;
+        } else {
+            if(out+1 >= (int)sizeof(output)) return -1;
+            output[out++]=editorBuffer[in++];
+        }
+    }
+    if(!replaced) return 0;
+    output[out]=0; editorSaveUndo(); memcpy(editorBuffer,output,(size_t)out+1);
+    editorLength=out; editorCursor=0; editorClearSelection(); editorScrollLine=0; invalidateEditor();
+    return replaced;
+}
+static void editorGoToLine(void)
+{
+    int target=atoi(editorLineText); if(target<1) target=1;
+    int pos=0,line=1;
+    while(pos<editorLength && line<target) if(editorBuffer[pos++]=='\n') ++line;
+    editorCursor=pos; editorClearSelection(); editorEnsureCursorVisible(); invalidateEditor();
+}
+static void editorDialogOpen(int mode)
+{
+    editorDialogMode=mode; editorDialogFocus=0;
+    if(mode==3) editorLineText[0]=0;
+    invalidateDisplay();
+}
+static void editorDialogClose(void) { editorDialogMode=0; invalidateDisplay(); }
 static int keyboardCtrlDown = 0;
 void ui_set_modifiers(int ctrlDown) { keyboardCtrlDown = ctrlDown != 0; }
 
 static void handleEditorKey(int code,int raw)
 {
+    if(editorDialogMode) {
+        char *field=editorDialogMode==3?editorLineText:(editorDialogFocus?editorReplaceText:editorFindText);
+        int cap=editorDialogMode==3?16:64;
+        if(raw) {
+            if(code==KB_RAWKEY_ESC) { editorDialogClose(); return; }
+            if(code==KB_RAWKEY_ENTER) {
+                if(editorDialogMode==1) { editorFindNext(); editorDialogClose(); }
+                else if(editorDialogMode==2) { if(editorDialogFocus==0) editorDialogFocus=1; else { editorReplaceAll(); editorDialogClose(); } invalidateDisplay(); }
+                else { editorGoToLine(); editorDialogClose(); }
+                return;
+            }
+            if(code==KB_RAWKEY_TAB && editorDialogMode==2) { editorDialogFocus=1-editorDialogFocus; invalidateDisplay(); return; }
+            if(code==KB_RAWKEY_BS || code==KB_RAWKEY_DELETE) { int n=(int)strlen(field); if(n>0) field[n-1]=0; invalidateDisplay(); return; }
+            return;
+        }
+        if(code=='\r' || code=='\n') {
+            if(editorDialogMode==1) { editorFindNext(); editorDialogClose(); }
+            else if(editorDialogMode==2) { if(editorDialogFocus==0) editorDialogFocus=1; else { editorReplaceAll(); editorDialogClose(); } invalidateDisplay(); }
+            else { editorGoToLine(); editorDialogClose(); }
+            return;
+        }
+        if(code=='\t' && editorDialogMode==2) { editorDialogFocus=1-editorDialogFocus; invalidateDisplay(); return; }
+        if((code=='\b'||code==127)) { int n=(int)strlen(field); if(n>0) field[n-1]=0; invalidateDisplay(); return; }
+        if(code>=32 && code<=126) { int n=(int)strlen(field); if(n<cap-1) { field[n]=(char)code; field[n+1]=0; invalidateDisplay(); } }
+        return;
+    }
     if(settingsOpen || calibrationOpen) return;
     /* In ASCII mode PSL1GHT reports the character and modifier state separately. */
     if((keyboardCtrlDown && (code=='a' || code=='A')) || (!raw && code==1)) {
@@ -359,9 +452,12 @@ static void handleEditorKey(int code,int raw)
     if((keyboardCtrlDown && (code=='z' || code=='Z')) || (!raw && code==26)) {
         editorUndo(); return;
     }
-    if(keyboardCtrlDown && (code=='y' || code=='Y')) {
-        editorRedo(); return;
-    }
+    if(keyboardCtrlDown && (code=='y' || code=='Y')) { editorRedo(); return; }
+    if(keyboardCtrlDown && (code=='f' || code=='F')) { editorDialogOpen(1); return; }
+    if(keyboardCtrlDown && (code=='h' || code=='H')) { editorDialogOpen(2); return; }
+    if(keyboardCtrlDown && (code=='g' || code=='G')) { editorDialogOpen(3); return; }
+    if(keyboardCtrlDown && (code=='+' || code=='=')) { if(editorFontSize<22) ++editorFontSize; invalidateEditor(); return; }
+    if(keyboardCtrlDown && (code=='-' || code=='_')) { if(editorFontSize>10) --editorFontSize; invalidateEditor(); return; }
     if(raw) {
         switch(code) {
             case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor>0) --editorCursor; if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
@@ -375,13 +471,13 @@ static void handleEditorKey(int code,int raw)
             case KB_RAWKEY_BS: editorBackspace(); return;
             case KB_RAWKEY_DELETE: editorDelete(); return;
             case KB_RAWKEY_ENTER: editorInsertNewline(); return;
-            case KB_RAWKEY_TAB: editorInsert(' '); editorInsert(' '); editorInsert(' '); editorInsert(' '); return;
+            case KB_RAWKEY_TAB: editorInsertSpaces(4); return;
             default: return;
         }
     }
     if(code=='\r' || code=='\n') { editorInsertNewline(); return; }
     if(code=='\b' || code==127) { editorBackspace(); return; }
-    if(code=='\t') { editorInsert(' '); editorInsert(' '); editorInsert(' '); editorInsert(' '); return; }
+    if(code=='\t') { editorInsertSpaces(4); return; }
     if(code>=32 && code<=126) editorInsert((char)code);
 }
 
@@ -710,7 +806,7 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
     const int workTop=topH+toolH, consoleY=h-statusH-consoleH;
     const int editorX=railW+explorerW, editorW=w-editorX;
     const int codeTop=workTop+52*scale, lineH=24*scale;
-    const int numberX=editorX+18*scale, codeX=editorX+68*scale, fs=14*scale;
+    const int numberX=editorX+18*scale, codeX=editorX+68*scale, fs=editorFontSize*scale;
     const u32 bg=rgb(14,17,23), fg=rgb(224,231,239);
     const u32 numberColor=rgb(91,101,117);
     FT_Face mono=monoFace?monoFace:regularFace;
@@ -932,6 +1028,27 @@ static void draw_base_interface(void)
         label(fb,pitch,w,h,regular,"CIRCLE: reset   |   TRIANGLE: close and save",px+22*s,py+164*s,10*s,muted);
     }
 
+    if(editorDialogMode && !settingsOpen && !calibrationOpen) {
+        const int pw=560*s, ph=(editorDialogMode==2?230:180)*s, px=(w-pw)/2, py=(h-ph)/2;
+        fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(25,31,41));
+        fillRect(fb,pitch,w,h,px,py,pw,3*s,aqua);
+        label(fb,pitch,w,h,strong,editorDialogMode==1?"FIND TEXT":(editorDialogMode==2?"FIND AND REPLACE":"GO TO LINE"),px+22*s,py+16*s,16*s,fg);
+        if(editorDialogMode==3) {
+            fillRect(fb,pitch,w,h,px+22*s,py+66*s,516*s,38*s,panel2);
+            label(fb,pitch,w,h,mono,editorLineText,px+34*s,py+75*s,13*s,aqua);
+        } else {
+            fillRect(fb,pitch,w,h,px+22*s,py+58*s,516*s,38*s,panel2);
+            label(fb,pitch,w,h,regular,"Find",px+30*s,py+38*s,10*s,muted);
+            label(fb,pitch,w,h,mono,editorFindText,px+34*s,py+66*s,13*s,editorDialogFocus==0?aqua:fg);
+            if(editorDialogMode==2) {
+                fillRect(fb,pitch,w,h,px+22*s,py+132*s,516*s,38*s,panel2);
+                label(fb,pitch,w,h,regular,"Replace with  (TAB switches fields)",px+30*s,py+110*s,10*s,muted);
+                label(fb,pitch,w,h,mono,editorReplaceText,px+34*s,py+140*s,13*s,editorDialogFocus==1?aqua:fg);
+            }
+        }
+        label(fb,pitch,w,h,regular,"ENTER: confirm   |   ESC: cancel",px+22*s,py+ph-28*s,10*s,muted);
+    }
+
     if(settingsOpen) {
         const int pw=560*s, ph=584*s, px=(w-pw)/2, py=(h-ph)/2;
         fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(25,31,41));
@@ -975,6 +1092,12 @@ static void draw_base_interface(void)
 /* Each RSX framebuffer keeps its own saved pixels beneath the cursor.
    Moving the mouse restores only the old cursor rectangle and paints the
    new one; the expensive FreeType/interface pass runs only when UI changes. */
+int ui_handle_escape(void)
+{
+    if(editorDialogMode) { editorDialogClose(); return 1; }
+    return 0;
+}
+
 static int cursorWasDrawn[2] = {0,0};
 static int savedCursorX[2] = {0,0}, savedCursorY[2] = {0,0};
 static u32 cursorUnderlay[2][9 * 17];
