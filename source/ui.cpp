@@ -271,11 +271,13 @@ static void editorHandleMouse(int logicalX,int logicalY,int buttons)
         } else {
             editorSelectionStart=editorMouseAnchor; editorSelectionEnd=editorCursor;
         }
-        if(oldA>=0 && oldB>oldA) editorInvalidateVisibleRange(oldA,oldB);
-        editorInvalidateVisibleRange(editorSelectionStart,editorSelectionEnd);
-        if(oldCursor!=editorCursor) {
-            editorInvalidateVisibleRange(oldCursor,oldCursor);
-            editorInvalidateVisibleRange(editorCursor,editorCursor);
+        if(oldA!=editorSelectionStart || oldB!=editorSelectionEnd || oldCursor!=editorCursor) {
+            if(oldA>=0 && oldB>oldA) editorInvalidateVisibleRange(oldA,oldB);
+            editorInvalidateVisibleRange(editorSelectionStart,editorSelectionEnd);
+            if(oldCursor!=editorCursor) {
+                editorInvalidateVisibleRange(oldCursor,oldCursor);
+                editorInvalidateVisibleRange(editorCursor,editorCursor);
+            }
         }
     }
     if(released) editorMouseDragActive=0;
