@@ -70,10 +70,60 @@ static void fillRect(u32 *fb, int pitch, int w, int h,
     }
 }
 
+static const unsigned char bitmapFont[36][7] = {
+ {14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},
+ {30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},
+ {14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},
+ {7,2,2,2,18,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},
+ {17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},
+ {30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},
+ {15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},
+ {17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},
+ {17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+ {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
+ {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
+ {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
+ {14,17,17,15,1,1,14},{14,17,17,17,17,17,14},
+ {4,12,4,4,4,4,4},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0}
+};
+static int bitmapIndex(unsigned char c)
+{
+    if(c>='a' && c<='z') c=(unsigned char)(c-'a'+'A');
+    if(c>='A' && c<='Z') return c-'A';
+    if(c>='0' && c<='9') return 26+c-'0';
+    return -1;
+}
+static void drawBitmapText(u32 *fb,int pitch,int w,int h,const char *str,
+                           int x,int baseline,int size,u32 color)
+{
+    int scale=size>=14?2:1, pen=x, stride=pitch/4;
+    int top=baseline-7*scale;
+    while(*str) {
+        unsigned char c=(unsigned char)*str++;
+        int idx=bitmapIndex(c);
+        if(idx>=0) {
+            for(int yy=0;yy<7;++yy) for(int xx=0;xx<5;++xx) {
+                if(!(bitmapFont[idx][yy]&(1<<(4-xx))) continue;
+                int px=pen+xx*scale, py=top+yy*scale;
+                for(int sy=0;sy<scale;++sy) for(int sx=0;sx<scale;++sx)
+                    if(px+sx>=0 && px+sx<w && py+sy>=0 && py+sy<h)
+                        fb[(py+sy)*stride+px+sx]=color;
+            }
+        } else if(c=='.' || c==':' || c=='|' || c=='-' || c=='_' || c=='/' || c=='+' || c=='(' || c==')') {
+            int px=pen+2*scale, py=top+((c=='.')?6:3)*scale;
+            if(c=='-') { for(int k=0;k<4*scale;++k) if(pen+k>=0&&pen+k<w&&py>=0&&py<h) fb[py*stride+pen+k]=color; }
+            else if(c=='_') { for(int k=0;k<5*scale;++k) if(pen+k>=0&&pen+k<w&&top+7*scale-1<h) fb[(top+7*scale-1)*stride+pen+k]=color; }
+            else if(px>=0&&px<w&&py>=0&&py<h) fb[py*stride+px]=color;
+        }
+        pen+=6*scale;
+    }
+}
+
 static void drawText(u32 *fb, int pitch, int w, int h, FT_Face face,
                      const char *str, int x, int baseline, int size, u32 color)
 {
-    if (!fontsReady || !face || !str) return;
+    if (!str) return;
+    if (!fontsReady || !face) { drawBitmapText(fb,pitch,w,h,str,x,baseline,size,color); return; }
     FT_Set_Pixel_Sizes(face, 0, (FT_UInt)size);
     int penX = x, stride = pitch / 4;
     while (*str) {
