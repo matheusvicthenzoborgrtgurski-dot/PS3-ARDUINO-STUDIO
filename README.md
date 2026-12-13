@@ -27,5 +27,12 @@ O objetivo final é operar de forma independente, sem celular, computador ou ser
 - Não integrar compilador AVR, upload USB ou monitor serial nesta etapa.
 - Testar cada etapa no console antes de avançar.
 
-## Estrutura planejada
-A estrutura de código e o sistema de build serão adicionados depois de confirmar o ambiente PSL1GHT efetivamente usado no projeto.
+## Estado da validação
+- Estrutura inicial nativa em C++/RSX adicionada.
+- Workflow do GitHub Actions criado em `.github/workflows/build.yml`.
+- O workflow baixa o pacote SDK oficial `ps3dev/ps3dev` para Linux x64 e tenta gerar ELF e SELF.
+- **Compilação ainda não confirmada:** aguardar uma execução concluída do GitHub Actions.
+- **Teste no console ainda pendente:** nenhum PKG foi liberado nesta etapa.
+
+## Próxima etapa
+Confirmar a compilação no GitHub Actions, corrigir eventuais erros do toolchain/código e só então preparar o pacote instalável para teste no PS3.
