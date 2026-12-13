@@ -3,4 +3,5 @@
 int ui_init(void);
 void ui_draw(void);
 void ui_shutdown(void);
+void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int r1,int circle);
 #endif
