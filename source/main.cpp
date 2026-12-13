@@ -11,6 +11,67 @@
 #include "rsxutil.h"
 #include "ui.h"
 SYS_PROCESS_PARAM(1001, 0x100000);
+
+static int abnt2DeadKey = 0;
+static int abnt2Compose(int accent,int cp)
+{
+    const char *lower = accent==1 ? "aeiou" : accent==2 ? "aeiou" : accent==3 ? "ao" : "aeiou";
+    const int acute[]={0x00E1,0x00E9,0x00ED,0x00F3,0x00FA};
+    const int grave[]={0x00E0,0x00E8,0x00EC,0x00F2,0x00F9};
+    const int tilde[]={0x00E3,0x00F5};
+    const int circum[]={0x00E2,0x00EA,0x00EE,0x00F4,0x00FB};
+    const int *table=accent==1?acute:accent==2?grave:accent==3?tilde:circum;
+    int n=(int)strlen(lower);
+    for(int i=0;i<n;++i) if(cp==lower[i]) return table[i];
+    for(int i=0;i<n;++i) if(cp==lower[i]-32) return table[i]-32;
+    if(accent==3 && cp=='n') return 0x00F1;
+    if(accent==3 && cp=='N') return 0x00D1;
+    return 0;
+}
+static int abnt2Translate(u16 key,const KbData *data)
+{
+    int shift=data->mkey._KbMkeyU._KbMkeyS.l_shift || data->mkey._KbMkeyU._KbMkeyS.r_shift;
+    int altgr=data->mkey._KbMkeyU._KbMkeyS.r_alt;
+    int cp=0;
+    if(key>=0x04 && key<=0x1D) cp=ioKbCnvRawCode(KB_MAPPING_101,data->mkey,data->led,key);
+    else if(key>=0x1E && key<=0x27) {
+        static const char normal[]="1234567890";
+        static const char shifted[]="!@#$%¨&*()";
+        cp=(unsigned char)(shift?shifted[key-0x1E]:normal[key-0x1E]);
+        if(shift && key==0x23) cp=0x00A8;
+    } else {
+        switch(key) {
+            case 0x2D: cp=shift?'_':'-'; break;
+            case 0x2E: cp=shift?'+':'='; break;
+            case 0x2F: abnt2DeadKey=shift?2:1; return 0; /* acute / grave */
+            case 0x30: cp=shift?'{':'['; break;
+            case 0x31: cp=shift?'}':']'; break;
+            case 0x33: cp=shift?0x00C7:0x00E7; break;
+            case 0x34: abnt2DeadKey=shift?4:3; return 0; /* circumflex / tilde */
+            case 0x35: cp=shift?'"':'\\''; break;
+            case 0x36: cp=shift?'<':','; break;
+            case 0x37: cp=shift?'>':'.'; break;
+            case 0x38: cp=shift?':':';'; break;
+            case 0x64: cp=shift?'|':'\\'; break;
+            case 0x32: cp=shift?'~':'#'; break;
+            case 0x2C: cp=' '; break;
+            default:
+                if(key>=0x59 && key<=0x63) cp=ioKbCnvRawCode(KB_MAPPING_101,data->mkey,data->led,key);
+                break;
+        }
+    }
+    if(altgr && key>=0x14 && key<=0x1D) {
+        if(key==0x14) cp='/';       /* AltGr+Q */
+        else if(key==0x1A) cp='?';  /* AltGr+W */
+    }
+    if(abnt2DeadKey && cp) {
+        int composed=abnt2Compose(abnt2DeadKey,cp);
+        if(composed) cp=composed;
+        else if(cp==' ') cp=abnt2DeadKey==1?0x00B4:abnt2DeadKey==2?'\\x60':abnt2DeadKey==3?'~':'^';
+        abnt2DeadKey=0;
+    }
+    return cp;
+}
 static volatile int running = 1;
 extern "C" {
 static void program_exit_callback()
@@ -37,7 +98,7 @@ int main(int argc, const char *argv[])
         /* Match PS3 AI: configure and clear every supported keyboard port. */
         for (u32 port = 0; port < MAX_KB_PORT_NUM; ++port) {
             ioKbSetReadMode(port, KB_RMODE_INPUTCHAR);
-            ioKbSetCodeType(port, KB_CODETYPE_ASCII);
+            ioKbSetCodeType(port, KB_CODETYPE_RAW);
             ioKbClearBuf(port);
         }
     }
@@ -102,18 +163,22 @@ int main(int argc, const char *argv[])
         int keyboardConnectedNow = (keyboardPort >= 0);
         if (keyboardConnectedNow && ioKbRead((u32)keyboardPort, &kbData) == 0) {
             /* Modifier state must be refreshed even on frames with no key events. */
-            ui_set_modifiers(kbData.mkey._KbMkeyU._KbMkeyS.l_ctrl || kbData.mkey._KbMkeyU._KbMkeyS.r_ctrl);
+            ui_set_modifiers(kbData.mkey._KbMkeyU._KbMkeyS.l_ctrl || kbData.mkey._KbMkeyU._KbMkeyS.r_ctrl,
+                             kbData.mkey._KbMkeyU._KbMkeyS.l_shift || kbData.mkey._KbMkeyU._KbMkeyS.r_shift,
+                             kbData.mkey._KbMkeyU._KbMkeyS.r_alt);
             for (int k=0; k<kbData.nb_keycode; ++k) {
                 u16 key = kbData.keycode[k];
-                int raw = (key & KB_RAWDAT) != 0;
-                int code = raw ? (int)(key & ~KB_RAWDAT) : (int)key;
-                if (raw && code == KB_RAWKEY_ESC) {
+                int code = (int)(key & ~KB_RAWDAT);
+                /* RAW mode preserves USB HID usages; translate printable keys
+                   with the ABNT2 layout while keeping navigation keys raw. */
+                if (code == KB_RAWKEY_ESC) {
                     if (!ui_handle_escape()) running = 0;
                     break;
                 }
-                if (raw && code == KB_RAWKEY_F1)
-                    ui_open_settings();
-                ui_handle_key(code,raw);
+                if (code == KB_RAWKEY_F1) ui_open_settings();
+                int printable = abnt2Translate((u16)code,&kbData);
+                if (printable) ui_handle_key(printable,0);
+                else ui_handle_key(code,1);
                 ui_set_keyboard(1,(int)key);
             }
         }
