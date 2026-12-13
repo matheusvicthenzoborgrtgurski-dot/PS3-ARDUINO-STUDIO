@@ -48,22 +48,31 @@ int main(int argc, const char *argv[])
         sysUtilCheckCallback();
         ioPadGetInfo(&padinfo);
         int mouseConnected = 0;
-        if (mouseReady && ioMouseGetInfo(&mouseInfo) == 0 && mouseInfo.connected > 0) {
-            mouseConnected = 1;
-            if (ioMouseGetData(0, &mouseData) == 0 && mouseData.update) {
-                mouseX += (int)mouseData.x_axis * 2;
-                mouseY += (int)mouseData.y_axis * 2;
-                if (mouseX < 0) mouseX = 0;
-                if (mouseY < 0) mouseY = 0;
-                if (mouseX > (int)display_width - 14) mouseX = (int)display_width - 14;
-                if (mouseY > (int)display_height - 24) mouseY = (int)display_height - 24;
+        if (mouseReady && ioMouseGetInfo(&mouseInfo) == 0) {
+            for (int port=0; port<MAX_MICE; ++port) {
+                if (mouseInfo.status[port] != 1 && mouseInfo.status[port] != 5) continue;
+                mouseConnected = 1;
+                if (ioMouseGetData((u32)port, &mouseData) == 0 && mouseData.update) {
+                    mouseX += (int)mouseData.x_axis * 2;
+                    mouseY += (int)mouseData.y_axis * 2;
+                    if (mouseX < 0) mouseX = 0;
+                    if (mouseY < 0) mouseY = 0;
+                    if (mouseX > (int)display_width - 14) mouseX = (int)display_width - 14;
+                    if (mouseY > (int)display_height - 24) mouseY = (int)display_height - 24;
+                }
+                break;
             }
         }
         int keyboardConnectedNow = 0;
-        if (keyboardReady && ioKbGetInfo(&kbInfo) == 0 && kbInfo.connected > 0) {
-            keyboardConnectedNow = 1;
-            if (kbInfo.status[0] && ioKbRead(0, &kbData) == 0) {
-                for (int k=0; k<kbData.nb_keycode; ++k) ui_set_keyboard(1, (int)kbData.keycode[k]);
+        if (keyboardReady && ioKbGetInfo(&kbInfo) == 0) {
+            for (int port=0; port<MAX_KEYBOARDS; ++port) {
+                if (kbInfo.status[port] != 1) continue;
+                keyboardConnectedNow = 1;
+                if (ioKbRead((u32)port, &kbData) == 0) {
+                    for (int k=0; k<kbData.nb_keycode; ++k)
+                        ui_set_keyboard(1, (int)kbData.keycode[k]);
+                }
+                break;
             }
         }
         ui_set_keyboard(keyboardConnectedNow, 0);
