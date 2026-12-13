@@ -63,13 +63,42 @@ struct UiIcon { const char *name; unsigned int width, height; unsigned char *pix
 static UiIcon uiIcons[12];
 static int uiIconCount = 0;
 
+static FILE *openAsset(const char *folder, const char *file, char *resolved, size_t resolvedSize)
+{
+    const char *roots[] = {
+        "/app_home/USRDIR/assets",
+        "/dev_hdd0/game/ARDUINO1/USRDIR/assets",
+        "assets"
+    };
+    for (unsigned int i = 0; i < sizeof(roots)/sizeof(roots[0]); ++i) {
+        snprintf(resolved, resolvedSize, "%s/%s/%s", roots[i], folder, file);
+        FILE *asset = fopen(resolved, "rb");
+        if (asset) return asset;
+    }
+    return 0;
+}
+
+static int resolveAssetPath(const char *folder, const char *file, char *resolved, size_t resolvedSize)
+{
+    const char *roots[] = {
+        "/app_home/USRDIR/assets",
+        "/dev_hdd0/game/ARDUINO1/USRDIR/assets",
+        "assets"
+    };
+    for (unsigned int i = 0; i < sizeof(roots)/sizeof(roots[0]); ++i) {
+        snprintf(resolved, resolvedSize, "%s/%s/%s", roots[i], folder, file);
+        FILE *test = fopen(resolved, "rb");
+        if (test) { fclose(test); return 1; }
+    }
+    return 0;
+}
+
 static void loadIcon(const char *name)
 {
     if (uiIconCount >= 12) return;
-    char path[160];
-    snprintf(path, sizeof(path),
-             "/dev_hdd0/game/ARDUINO1/USRDIR/assets/icons/%s.rgba", name);
-    FILE *f = fopen(path, "rb");
+    char filename[96], path[192];
+    snprintf(filename, sizeof(filename), "%s.rgba", name);
+    FILE *f = openAsset("icons", filename, path, sizeof(path));
     if (!f) return;
     unsigned char header[8];
     if (fread(header, 1, sizeof(header), f) != sizeof(header) ||
@@ -152,15 +181,27 @@ int ui_init(void)
     release_fonts();
     loadDisplayConfig();
     if (FT_Init_FreeType(&ft) != 0) return 0;
-    if (FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Regular.otf",
-                    0, &regularFace) != 0) {
+
+    char fontPath[192];
+    int interLoaded = 0;
+    if (resolveAssetPath("fonts", "Inter-Regular.otf", fontPath, sizeof(fontPath)) &&
+        FT_New_Face(ft, fontPath, 0, &regularFace) == 0) {
+        interLoaded = 1;
+        if (resolveAssetPath("fonts", "Inter-Medium.otf", fontPath, sizeof(fontPath)))
+            FT_New_Face(ft, fontPath, 0, &mediumFace);
+        if (resolveAssetPath("fonts", "Inter-SemiBold.otf", fontPath, sizeof(fontPath)))
+            FT_New_Face(ft, fontPath, 0, &semiFace);
+    }
+
+    if (resolveAssetPath("fonts", "Go-Mono-Regular.ttf", fontPath, sizeof(fontPath)))
+        FT_New_Face(ft, fontPath, 0, &monoFace);
+
+    if (!regularFace && monoFace) regularFace = monoFace;
+    if (!monoFace && regularFace) monoFace = regularFace;
+    if (!regularFace) {
         release_fonts();
         return 0;
     }
-    FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Medium.otf", 0, &mediumFace);
-    FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-SemiBold.otf", 0, &semiFace);
-    if (FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Go-Mono-Regular.ttf",
-                    0, &monoFace) != 0) monoFace = regularFace;
     fontsReady = 1;
 
     releaseIcons();
@@ -168,6 +209,7 @@ int ui_init(void)
     loadIcon("search"); loadIcon("debug"); loadIcon("serial");
     loadIcon("settings"); loadIcon("verify"); loadIcon("upload");
     loadIcon("folder"); loadIcon("new-file");
+    (void)interLoaded;
     return 1;
 }
 
@@ -437,6 +479,10 @@ static void draw_base_interface(void)
         label(fb,pitch,w,h,mono,value,px+260*s,py+102*s,12*s,green);
         label(fb,pitch,w,h,regular,"CIRCLE: reset   |   TRIANGLE: close and save",px+22*s,py+164*s,10*s,muted);
     }
+    char assetStatus[80];
+    sprintf(assetStatus, "ASSETS: FONT OK  |  ICONS %d/11", uiIconCount);
+    label(fb,pitch,w,h,mono,assetStatus,editorX+18*s,consoleY+91*s,10*s,
+          uiIconCount == 11 ? green : orange);
     (void)blue;
 }
 
