@@ -190,10 +190,10 @@ static void editorInsertNewline(void)
     int lineStart=editorLineStart(editorCursor);
     int indent=0;
     while(lineStart+indent<editorLength &&
-          (editorBuffer[lineStart+indent]==' ' || editorBuffer[lineStart+indent]=='\\t'))
+          (editorBuffer[lineStart+indent]==' ' || editorBuffer[lineStart+indent]=='\t'))
         ++indent;
     int previous=editorCursor-1;
-    while(previous>=lineStart && (editorBuffer[previous]==' ' || editorBuffer[previous]=='\\t')) --previous;
+    while(previous>=lineStart && (editorBuffer[previous]==' ' || editorBuffer[previous]=='\t')) --previous;
     int extra=(previous>=lineStart && editorBuffer[previous]=='{')?4:0;
     int selected=editorHasSelection();
     int removeCount=selected?editorSelectionEnd-editorSelectionStart:0;
@@ -203,7 +203,7 @@ static void editorInsertNewline(void)
     if(selected) editorDeleteSelection();
     memmove(editorBuffer+editorCursor+insertCount,editorBuffer+editorCursor,
             (size_t)(editorLength-editorCursor+1));
-    editorBuffer[editorCursor++]='\\n'; ++editorLength;
+    editorBuffer[editorCursor++]='\n'; ++editorLength;
     for(int i=0;i<indent+extra;++i) {
         editorBuffer[editorCursor++]=' '; ++editorLength;
     }
