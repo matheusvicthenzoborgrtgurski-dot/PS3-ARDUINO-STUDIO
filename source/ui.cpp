@@ -219,7 +219,7 @@ void ui_set_mouse(int x, int y, int visible, int buttons)
     if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
         const int workTop = 90*s;
         if (settingsOpen) {
-            const int pw = 560*s, ph = 430*s;
+            const int pw = 560*s, ph = 520*s;
             const int px = (w-pw)/2, py = (h-ph)/2;
             if (lx >= px+pw-112*s && lx <= px+pw-18*s &&
                 ly >= py+ph-48*s && ly <= py+ph-12*s) {
