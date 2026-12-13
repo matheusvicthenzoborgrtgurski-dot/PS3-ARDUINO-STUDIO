@@ -55,6 +55,7 @@ static void saveDisplayConfig(void)
 static int scaledCoord(int v, int center, float scale) { return center + (int)((v-center)*scale); }
 
 static u32 rgb(u32 r, u32 g, u32 b) { return (r << 16) | (g << 8) | b; }
+static u32 blend(u32 dst, u32 src, u32 a);
 
 // Runtime icon assets are converted from PNG to a tiny RGBA format during CI.
 // Header: "RGBA", width (big-endian u16), height (big-endian u16), then RGBA pixels.
