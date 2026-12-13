@@ -43,6 +43,7 @@ int main(int argc, const char *argv[])
     }
     if (mouseReady) ioMouseClearBuf(0);
     int mouseX = (int)display_width / 2, mouseY = (int)display_height / 2;
+    int mouseButtons = 0;
     atexit(program_exit_callback);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysutil_exit_callback, NULL);
     ui_init();
@@ -76,7 +77,7 @@ int main(int argc, const char *argv[])
         sysUtilCheckCallback();
         ioPadGetInfo(&padinfo);
         int mouseConnected = (mousePort >= 0);
-        int mouseButtons = 0;
+        if (!mouseConnected) mouseButtons = 0;
         if (mouseConnected) {
             /* Consume buffered mouse events like PS3 AI to avoid dropped movement. */
             mouseDataList list;
