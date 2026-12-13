@@ -83,10 +83,10 @@ int main(int argc, const char *argv[])
                 u32 count = list.count;
                 if (count > MOUSE_MAX_DATA_LIST) count = MOUSE_MAX_DATA_LIST;
                 for (u32 m = 0; m < count; ++m) {
-                    mouseData *event = &list.list[m];
-                    if (!event->update) continue;
-                    mouseX += (int)event->x_axis * 3;
-                    mouseY += (int)event->y_axis * 3;
+                    struct _mouse_data *motion = &list.list[m];
+                    if (!motion->update) continue;
+                    mouseX += (int)motion->x_axis * 3;
+                    mouseY += (int)motion->y_axis * 3;
                 }
                 if (mouseX < 0) mouseX = 0;
                 if (mouseY < 0) mouseY = 0;
