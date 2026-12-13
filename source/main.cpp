@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <malloc.h>
+#include <unistd.h>
 #include <ppu-types.h>
 
 #include <sys/process.h>
@@ -70,6 +71,7 @@ int main(int argc, const char *argv[])
             if (ioPadGetData(i, &paddata) == 0 && paddata.BTN_CROSS)
                 running = 0;
         }
+        usleep(10000);
     }
     return 0;
 }
