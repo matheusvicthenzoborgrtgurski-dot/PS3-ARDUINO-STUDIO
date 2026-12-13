@@ -20,7 +20,7 @@ jobs:
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y gh curl
+          sudo apt-get install -y gh curl file
 
       - name: Download official PS3DEV SDK bundle
         env:
@@ -44,16 +44,23 @@ jobs:
           tar -xzf "$RUNNER_TEMP/ps3dev-sdk.tar.gz" -C "$RUNNER_TEMP"
           test -x "$RUNNER_TEMP/ps3dev/ppu/bin/ppu-gcc"
           test -f "$RUNNER_TEMP/ps3dev/ppu_rules"
+          test -f "$RUNNER_TEMP/ps3dev/bin/ICON0.PNG"
+          test -f "$RUNNER_TEMP/ps3dev/bin/sfo.xml"
           echo "PS3DEV=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
           echo "PSL1GHT=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
           echo "$RUNNER_TEMP/ps3dev/bin:$RUNNER_TEMP/ps3dev/ppu/bin:$RUNNER_TEMP/ps3dev/spu/bin" >> "$GITHUB_PATH"
 
-      - name: Verify toolchain
+      - name: Verify toolchain and package tools
         run: |
           set -euo pipefail
           ppu-gcc --version
           ppu-g++ --version
           test -f "$PSL1GHT/ppu_rules"
+          for tool in make_self_npdrm sfo pkg package_finalize; do
+            command -v "$tool"
+          done
+          test -s "$PS3DEV/bin/ICON0.PNG"
+          test -s "$PS3DEV/bin/sfo.xml"
 
       - name: Compile ELF and SELF
         run: |
@@ -62,13 +69,22 @@ jobs:
           make
           test -s ps3-arduino-studio.elf
           test -s ps3-arduino-studio.self
-          file ps3-arduino-studio.elf ps3-arduino-studio.self || true
+          file ps3-arduino-studio.elf ps3-arduino-studio.self
 
-      - name: Upload build outputs
+      - name: Build installable PKG
+        run: |
+          set -euo pipefail
+          make pkg
+          test -s ps3-arduino-studio.pkg
+          file ps3-arduino-studio.pkg
+          echo "PKG generated: $(stat -c%s ps3-arduino-studio.pkg) bytes"
+
+      - name: Upload PS3 build outputs
         uses: actions/upload-artifact@v4
         with:
-          name: ps3-arduino-studio-build
+          name: ps3-arduino-studio-ps3-pkg
           path: |
+            ps3-arduino-studio.pkg
             ps3-arduino-studio.elf
             ps3-arduino-studio.self
             ps3-arduino-studio.elf.map
