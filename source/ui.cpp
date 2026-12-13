@@ -723,8 +723,20 @@ void ui_draw(void)
         editorDirtyFramebuffers &= ~(1u << index);
         cursorWasDrawn[index] = 0;
     } else if (editorDirtyFramebuffers & (1u << index)) {
-        /* The previous cursor underlay belongs to the old editor pixels. */
-        cursorWasDrawn[index] = 0;
+        /* Restore the cursor before repainting only the editor viewport.
+           This also prevents a stale cursor image when the pointer is outside it. */
+        if (cursorWasDrawn[index]) {
+            for (int y=0; y<17; ++y) {
+                int py=savedCursorY[index]+y;
+                if (py<0 || py>=h) continue;
+                for (int x=0; x<9; ++x) {
+                    int px=savedCursorX[index]+x;
+                    if (px>=0 && px<w)
+                        fb[py*stride+px]=cursorUnderlay[index][y*9+x];
+                }
+            }
+            cursorWasDrawn[index] = 0;
+        }
         draw_editor_content();
         editorDirtyFramebuffers &= ~(1u << index);
     }
