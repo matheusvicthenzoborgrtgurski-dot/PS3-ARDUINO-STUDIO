@@ -515,7 +515,7 @@ static void draw_editor_content(void)
     editorEnsureCursorVisible();
     int pos=0, lineIndex=0;
     while(pos<editorLength && lineIndex<editorScrollLine)
-        if(editorBuffer[pos++]=='\\n') ++lineIndex;
+        if(editorBuffer[pos++]=='\n') ++lineIndex;
     int visibleLine=0;
     const int cursorLine=editorLineOf(editorCursor);
     const int cursorColumn=editorCursor-editorLineStart(editorCursor);
@@ -523,7 +523,7 @@ static void draw_editor_content(void)
         int yy=codeTop+visibleLine*lineH;
         if(yy+lineH>=consoleY) break;
         int end=pos;
-        while(end<editorLength && editorBuffer[end]!='\\n') ++end;
+        while(end<editorLength && editorBuffer[end]!='\n') ++end;
         char num[8];
         sprintf(num,"%d",editorScrollLine+visibleLine+1);
         label(fb,pitch,w,h,mono,num,numberX,yy,fs-1,numberColor);
