@@ -219,10 +219,10 @@ static void handleEditorKey(int code,int raw)
         switch(code) {
             case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor>0) --editorCursor; if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
             case KB_RAWKEY_RIGHT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor<editorLength) ++editorCursor; if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
-            case KB_RAWKEY_UP_ARROW: editorClearSelection(); editorMoveVertical(-1); return;
-            case KB_RAWKEY_DOWN_ARROW: editorClearSelection(); editorMoveVertical(1); return;
-            case KB_RAWKEY_HOME: { int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
-            case KB_RAWKEY_END: { int p=editorLineEnd(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
+            case KB_RAWKEY_UP_ARROW: { int had=editorHasSelection(); editorClearSelection(); editorMoveVertical(-1); if(had) invalidateEditor(); return; }
+            case KB_RAWKEY_DOWN_ARROW: { int had=editorHasSelection(); editorClearSelection(); editorMoveVertical(1); if(had) invalidateEditor(); return; }
+            case KB_RAWKEY_HOME: { int had=editorHasSelection(); editorClearSelection(); int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p; if(had) invalidateEditor(); else invalidateEditorLine(editorLineOf(editorCursor));} else if(had) invalidateEditor(); return; }
+            case KB_RAWKEY_END: { int had=editorHasSelection(); editorClearSelection(); int p=editorLineEnd(editorCursor); if(p!=editorCursor){editorCursor=p; if(had) invalidateEditor(); else invalidateEditorLine(editorLineOf(editorCursor));} else if(had) invalidateEditor(); return; }
             case KB_RAWKEY_PAGE_UP: for(int i=0;i<10;++i) editorMoveVertical(-1); return;
             case KB_RAWKEY_PAGE_DOWN: for(int i=0;i<10;++i) editorMoveVertical(1); return;
             case KB_RAWKEY_BS: editorBackspace(); return;
