@@ -15,8 +15,13 @@ void ui_set_mouse(int x, int y, int visible)
 {
     mouseX = x; mouseY = y; mouseVisible = visible;
 }
+static unsigned int dirtyFramebuffers = 3;
+static void invalidateDisplay(void) { dirtyFramebuffers = 3; }
+
 void ui_set_keyboard(int connected, int keyCode)
 {
+    if (keyboardConnected != connected || (keyCode > 0 && lastKeyCode != keyCode))
+        invalidateDisplay();
     keyboardConnected = connected;
     if (keyCode > 0) lastKeyCode = keyCode;
 }
@@ -203,7 +208,7 @@ static void label(u32 *fb, int pitch, int w, int h, FT_Face face,
     drawText(fb, pitch, w, h, face, s, x, y + size, size, color);
 }
 
-void ui_draw(void)
+static void draw_base_interface(void)
 {
     if (!color_buffer[curr_fb] || !display_width || !display_height) return;
     u32 *fb = color_buffer[curr_fb];
@@ -335,19 +340,6 @@ void ui_draw(void)
         label(fb,pitch,w,h,mono,keyText,w-95*s,h-statusH+4*s,9*s,fg);
     }
 
-    /* Hardware cursor drawn directly in framebuffer coordinates. */
-    if(mouseVisible) {
-        int cx=clampInt(mouseX,0,w-12), cy=clampInt(mouseY,0,h-18);
-        for(int yy=0; yy<17 && cy+yy<h; ++yy) {
-            int span=(yy<10)?(yy/2+1):(17-yy);
-            for(int xx=0; xx<span && cx+xx<w; ++xx) {
-                u32 col=(xx==0 || yy==0 || xx==span-1 || yy==16)
-                    ? rgb(5,8,12) : aqua;
-                fb[(cy+yy)*(pitch/4)+cx+xx]=col;
-            }
-        }
-    }
-
     if(calibrationOpen) {
         const int pw=430*s, ph=190*s, px=(w-pw)/2, py=(h-ph)/2;
         fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(29,35,46));
@@ -367,10 +359,64 @@ void ui_draw(void)
     (void)blue;
 }
 
+/* Each RSX framebuffer keeps its own saved pixels beneath the cursor.
+   Moving the mouse restores only the old cursor rectangle and paints the
+   new one; the expensive FreeType/interface pass runs only when UI changes. */
+static int cursorWasDrawn[2] = {0,0};
+static int savedCursorX[2] = {0,0}, savedCursorY[2] = {0,0};
+static u32 cursorUnderlay[2][9 * 17];
+
+void ui_draw(void)
+{
+    if (curr_fb > 1 || !color_buffer[curr_fb]) return;
+    const int index = (int)curr_fb;
+    u32 *fb = color_buffer[index];
+    const int w = (int)display_width, h = (int)display_height;
+    const int stride = (int)color_pitch / 4;
+
+    if (dirtyFramebuffers & (1u << index)) {
+        draw_base_interface();
+        dirtyFramebuffers &= ~(1u << index);
+        cursorWasDrawn[index] = 0;
+    }
+
+    if (cursorWasDrawn[index]) {
+        for (int y=0; y<17; ++y) {
+            int py=savedCursorY[index]+y;
+            if (py<0 || py>=h) continue;
+            for (int x=0; x<9; ++x) {
+                int px=savedCursorX[index]+x;
+                if (px>=0 && px<w)
+                    fb[py*stride+px]=cursorUnderlay[index][y*9+x];
+            }
+        }
+        cursorWasDrawn[index]=0;
+    }
+
+    if (mouseVisible) {
+        int cx=clampInt(mouseX,0,w-9), cy=clampInt(mouseY,0,h-17);
+        for (int y=0; y<17; ++y)
+            for (int x=0; x<9; ++x)
+                cursorUnderlay[index][y*9+x]=fb[(cy+y)*stride+cx+x];
+
+        for (int yy=0; yy<17; ++yy) {
+            int span=(yy<10)?(yy/2+1):(17-yy);
+            for (int xx=0; xx<span; ++xx) {
+                u32 col=(xx==0 || yy==0 || xx==span-1 || yy==16)
+                    ? rgb(5,8,12) : rgb(48,218,190);
+                fb[(cy+yy)*stride+cx+xx]=col;
+            }
+        }
+        savedCursorX[index]=cx;
+        savedCursorY[index]=cy;
+        cursorWasDrawn[index]=1;
+    }
+}
+
 void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int r1,int circle)
 {
     static int wasTriangle=0,wasLeft=0,wasRight=0,wasUp=0,wasDown=0,wasL1=0,wasR1=0,wasCircle=0;
-    if(triangle&&!wasTriangle) { calibrationOpen=!calibrationOpen; if(!calibrationOpen) saveDisplayConfig(); }
+    if(triangle&&!wasTriangle) { calibrationOpen=!calibrationOpen; invalidateDisplay(); if(!calibrationOpen) saveDisplayConfig(); }
     if(calibrationOpen) {
         if(l1&&!wasL1) calibrationItem=(calibrationItem+2)%3;
         if(r1&&!wasR1) calibrationItem=(calibrationItem+1)%3;
@@ -379,8 +425,9 @@ void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int 
             if(calibrationItem==0) viewScale=(float)clampInt((int)(viewScale*100.0f)+delta,70,100)/100.0f;
             else if(calibrationItem==1) viewOffsetX=clampInt(viewOffsetX+delta,-8,8);
             else viewOffsetY=clampInt(viewOffsetY+delta,-8,8);
+            invalidateDisplay();
         }
-        if(circle&&!wasCircle) { viewScale=0.90f; viewOffsetX=0; viewOffsetY=0; }
+        if(circle&&!wasCircle) { viewScale=0.90f; viewOffsetX=0; viewOffsetY=0; invalidateDisplay(); }
     }
     wasTriangle=triangle; wasLeft=left; wasRight=right; wasUp=up; wasDown=down;
     wasL1=l1; wasR1=r1; wasCircle=circle;
