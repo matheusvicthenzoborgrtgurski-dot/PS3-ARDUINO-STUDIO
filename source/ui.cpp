@@ -32,6 +32,7 @@ extern const unsigned char ps3_icon_new_file_start[], ps3_icon_new_file_end[];
 static int mouseX = 640, mouseY = 360, mouseVisible = 0;
 static int mouseButtons = 0, previousMouseButtons = 0;
 static int keyboardConnected = 0;
+static void editorHandleMouse(int logicalX,int logicalY,int buttons);
 static int settingsOpen = 0;
 
 static int editorScrollLine = 0;
@@ -201,6 +202,85 @@ static void editorEnsureCursorVisible(void)
     if(line>=editorScrollLine+15) editorScrollLine=line-14;
     if(editorScrollLine<0) editorScrollLine=0;
 }
+static int editorMouseDragActive=0;
+static int editorMouseAnchor=0;
+
+static int editorPositionAtMouse(int logicalX,int logicalY)
+{
+    const int h=(int)display_height, scale=h>=1000?2:1;
+    const int codeTop=142*scale, lineH=24*scale, codeX=340*scale;
+    int visible=(logicalY-codeTop)/lineH;
+    if(visible<0) visible=0;
+    if(visible>17) visible=17;
+    int targetLine=editorScrollLine+visible;
+    int pos=0,line=0;
+    while(pos<editorLength && line<targetLine)
+        if(editorBuffer[pos++]=='\n') ++line;
+    int end=pos;
+    while(end<editorLength && editorBuffer[end]!='\n') ++end;
+    int column=(logicalX-codeX)/(9*scale);
+    if(column<0) column=0;
+    if(column>end-pos) column=end-pos;
+    return pos+column;
+}
+
+static void editorInvalidateVisibleRange(int a,int b)
+{
+    if(a<0) a=0;
+    if(b<0) b=0;
+    if(a>b) { int t=a; a=b; b=t; }
+    int first=editorLineOf(a), last=editorLineOf(b);
+    if(first<editorScrollLine) first=editorScrollLine;
+    if(last>=editorScrollLine+18) last=editorScrollLine+17;
+    for(int line=first;line<=last;++line)
+        invalidateEditorLine(line);
+}
+
+static void editorHandleMouse(int logicalX,int logicalY,int buttons)
+{
+    if(settingsOpen || calibrationOpen) { editorMouseDragActive=0; return; }
+    const int h=(int)display_height, scale=h>=1000?2:1;
+    const int codeTop=142*scale;
+    const int codeX=340*scale;
+    const int consoleY=h-25*scale-150*scale;
+    const int editorRight=(int)display_width;
+    int inside=(logicalX>=codeX && logicalX<editorRight &&
+                logicalY>=codeTop && logicalY<consoleY);
+    int down=(buttons&1)!=0;
+    int pressed=down && !(previousMouseButtons&1);
+    int released=!down && (previousMouseButtons&1);
+
+    if(pressed && inside) {
+        editorMouseDragActive=1;
+        editorMouseAnchor=editorPositionAtMouse(logicalX,logicalY);
+        editorCursor=editorMouseAnchor;
+        editorClearSelection();
+        invalidateEditorLine(editorLineOf(editorCursor));
+    } else if(down && editorMouseDragActive) {
+        int oldA=editorSelectionStart, oldB=editorSelectionEnd;
+        int oldCursor=editorCursor;
+        int clampedX=logicalX;
+        int clampedY=logicalY;
+        if(clampedX<codeX) clampedX=codeX;
+        if(clampedX>=editorRight) clampedX=editorRight-1;
+        if(clampedY<codeTop) clampedY=codeTop;
+        if(clampedY>=consoleY) clampedY=consoleY-1;
+        editorCursor=editorPositionAtMouse(clampedX,clampedY);
+        if(editorCursor<editorMouseAnchor) {
+            editorSelectionStart=editorCursor; editorSelectionEnd=editorMouseAnchor;
+        } else {
+            editorSelectionStart=editorMouseAnchor; editorSelectionEnd=editorCursor;
+        }
+        if(oldA>=0 && oldB>oldA) editorInvalidateVisibleRange(oldA,oldB);
+        editorInvalidateVisibleRange(editorSelectionStart,editorSelectionEnd);
+        if(oldCursor!=editorCursor) {
+            editorInvalidateVisibleRange(oldCursor,oldCursor);
+            editorInvalidateVisibleRange(editorCursor,editorCursor);
+        }
+    }
+    if(released) editorMouseDragActive=0;
+}
+
 static void handleEditorKey(int code,int raw)
 {
     if(settingsOpen || calibrationOpen) return;
@@ -295,6 +375,7 @@ void ui_set_mouse(int x, int y, int visible, int buttons)
             invalidateDisplay();
         }
     }
+    editorHandleMouse(lx,ly,mouseButtons);
     previousMouseButtons = mouseButtons;
 }
 
