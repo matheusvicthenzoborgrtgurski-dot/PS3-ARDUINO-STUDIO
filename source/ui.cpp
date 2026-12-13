@@ -35,6 +35,7 @@ static int keyboardConnected = 0;
 static int settingsOpen = 0;
 
 static int editorScrollLine;
+static void editorEnsureCursorVisible(void);
 static unsigned int dirtyFramebuffers = 3;
 static unsigned int editorDirtyFramebuffers = 0;
 static unsigned int editorFullDirty = 3;
@@ -216,8 +217,8 @@ static void handleEditorKey(int code,int raw)
     }
     if(raw) {
         switch(code) {
-            case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor); editorClearSelection(); if(editorCursor>0) { --editorCursor; invalidateEditorLine(ln); } return; }
-            case KB_RAWKEY_RIGHT_ARROW: { int ln=editorLineOf(editorCursor); editorClearSelection(); if(editorCursor<editorLength) { ++editorCursor; invalidateEditorLine(ln); } return; }
+            case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor>0) --editorCursor; if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
+            case KB_RAWKEY_RIGHT_ARROW: { int ln=editorLineOf(editorCursor), had=editorHasSelection(); editorClearSelection(); if(editorCursor<editorLength) ++editorCursor; if(had) invalidateEditor(); else invalidateEditorLine(ln); return; }
             case KB_RAWKEY_UP_ARROW: editorClearSelection(); editorMoveVertical(-1); return;
             case KB_RAWKEY_DOWN_ARROW: editorClearSelection(); editorMoveVertical(1); return;
             case KB_RAWKEY_HOME: { int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
@@ -282,7 +283,7 @@ void ui_set_mouse(int x, int y, int visible, int buttons)
     if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
         const int workTop = 90*s;
         if (settingsOpen) {
-            const int pw = 560*s, ph = 520*s;
+            const int pw = 560*s, ph = 560*s;
             const int px = (w-pw)/2, py = (h-ph)/2;
             if (lx >= px+pw-112*s && lx <= px+pw-18*s &&
                 ly >= py+ph-48*s && ly <= py+ph-12*s) {
@@ -735,7 +736,7 @@ static void draw_base_interface(void)
     }
 
     if(settingsOpen) {
-        const int pw=560*s, ph=520*s, px=(w-pw)/2, py=(h-ph)/2;
+        const int pw=560*s, ph=560*s, px=(w-pw)/2, py=(h-ph)/2;
         fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(25,31,41));
         fillRect(fb,pitch,w,h,px,py,pw,3*s,aqua);
         label(fb,pitch,w,h,strong,"SETTINGS  /  KEYBOARD & CONTROLS",px+24*s,py+18*s,16*s,fg);
