@@ -115,10 +115,8 @@ void waitflip()
 
 void flip()
 {
-    if (!first_fb)
-        waitflip();
-    else
-        gcmResetFlipStatus();
+    /* Queue the next flip once; wait only for this flip's completion. */
+    if (first_fb) gcmResetFlipStatus();
 
     gcmSetFlip(context, curr_fb);
     rsxFlushBuffer(context);
