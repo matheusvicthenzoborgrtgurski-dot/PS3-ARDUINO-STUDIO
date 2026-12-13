@@ -65,8 +65,8 @@ int main(int argc, const char *argv[])
                 running = 0;
         }
 
-        // Stable RSX boot test: dark editor-like background, no optional assets.
-        rsxSetClearColor(context, 0x171B22);
+        // Distinctive turquoise screen test; text rendering is added in the UI phase.
+        rsxSetClearColor(context, 0x16B8B0);
         rsxSetClearDepthStencil(context, 0xffff);
         rsxClearSurface(context,
                         GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B |
