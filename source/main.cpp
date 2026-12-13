@@ -106,7 +106,7 @@ int main(int argc, const char *argv[])
                 int raw = (key & KB_RAWDAT) != 0;
                 int code = raw ? (int)(key & ~KB_RAWDAT) : (int)key;
                 if (raw && code == KB_RAWKEY_ESC) {
-                    running = 0;
+                    if (!ui_handle_escape()) running = 0;
                     break;
                 }
                 if (raw && code == KB_RAWKEY_F1)
