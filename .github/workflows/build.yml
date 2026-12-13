@@ -74,7 +74,7 @@ jobs:
                   f"{symbol}_end:",
               ]
 
-          Path("source/embedded_assets.S").write_text("\\n".join(lines) + "\\n")
+          Path("source/embedded_assets.S").write_text("\n".join(lines) + "\n")
           print(f"Generated embedded_assets.S with {len(entries)} embedded assets")
           PY
 
