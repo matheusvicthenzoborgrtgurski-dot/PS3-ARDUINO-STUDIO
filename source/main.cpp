@@ -9,18 +9,15 @@
 #include <sysutil/sysutil.h>
 
 #include "rsxutil.h"
-#include "ui.h"
 
 SYS_PROCESS_PARAM(1001, 0x100000);
 
 static volatile int running = 1;
-static int uiReady = 0;
 
 extern "C" {
 static void program_exit_callback()
 {
     sysUtilUnregisterCallback(SYSUTIL_EVENT_SLOT0);
-    if (uiReady) ui_shutdown();
     if (context) {
         gcmSetWaitFlip(context);
         rsxFinish(context, 1);
@@ -49,16 +46,14 @@ int main(int argc, const char *argv[])
     atexit(program_exit_callback);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysutil_exit_callback, NULL);
 
+    // Isolated RSX diagnostic: deliberately do not initialize FreeType
+    // or call any UI code. A persistent magenta screen confirms that
+    // the basic display/clear/flip path is alive.
     setRenderTarget(curr_fb);
-    uiReady = ui_init();
-    if (uiReady) {
-        ui_draw();
-    } else {
-        rsxSetClearColor(context, 0x16B8B0);
-        rsxSetClearDepthStencil(context, 0xffff);
-        rsxClearSurface(context, GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B |
-                        GCM_CLEAR_A | GCM_CLEAR_S | GCM_CLEAR_Z);
-    }
+    rsxSetClearColor(context, 0xD020D0);
+    rsxSetClearDepthStencil(context, 0xffff);
+    rsxClearSurface(context, GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B |
+                    GCM_CLEAR_A | GCM_CLEAR_S | GCM_CLEAR_Z);
     flip();
 
     padInfo padinfo;
