@@ -545,10 +545,22 @@ void ui_open_settings(void)
 }
 
 /* Hover is deliberately visual-only: it must never trigger a full RSX redraw. */
-void ui_set_mouse(int x, int y, int visible, int buttons)
+void ui_set_mouse(int x, int y, int visible, int buttons, int wheel)
 {
     mouseX = x; mouseY = y; mouseVisible = visible;
     mouseButtons = buttons;
+    if (wheel != 0 && !settingsOpen && !calibrationOpen && !editorDialogMode) {
+        int totalLines = 1;
+        for (int i=0; i<editorLength; ++i) if (editorBuffer[i]=='\\n') ++totalLines;
+        int maxScroll = totalLines > 18 ? totalLines-18 : 0;
+        int nextScroll = editorScrollLine - wheel*3;
+        if (nextScroll < 0) nextScroll = 0;
+        if (nextScroll > maxScroll) nextScroll = maxScroll;
+        if (nextScroll != editorScrollLine) {
+            editorScrollLine = nextScroll;
+            invalidateEditor();
+        }
+    }
     const int w = (int)display_width, h = (int)display_height;
     const int s = h >= 1000 ? 2 : 1;
     int lx = logicalCoord(mouseX, w/2, viewScale, (viewOffsetX*w)/100);
@@ -838,8 +850,8 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
     const int codeTop=workTop+52*scale, lineH=24*scale;
     const int numberX=editorX+18*scale, codeX=editorX+68*scale, fs=editorFontSize*scale;
     int charW=(editorFontSize*9+7)/14; if(charW<6) charW=6;
-    const u32 bg=rgb(14,17,23), fg=rgb(224,231,239);
-    const u32 numberColor=rgb(91,101,117);
+    const u32 bg=rgb(12,15,22), fg=rgb(245,248,255);
+    const u32 numberColor=rgb(130,145,166);
     FT_Face mono=monoFace?monoFace:regularFace;
     int yy=codeTop+visibleLine*lineH;
     if(yy+lineH>=consoleY) return;
@@ -895,7 +907,7 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
         u32 tokenColor=fg;
         char ch=lineText[i];
         if(inBlockComment) {
-            tokenColor=rgb(112,132,145);
+            tokenColor=rgb(155,180,205);
             while(finish<count) {
                 if(lineText[finish-1]=='*' && lineText[finish]=='/') { ++finish; inBlockComment=0; break; }
                 ++finish;
@@ -909,13 +921,13 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
                 ++finish;
             }
         } else if(ch=='"' || ch=='\'') {
-            char quote=ch; tokenColor=rgb(214,166,112); finish=i+1;
+            char quote=ch; tokenColor=rgb(255,190,105); finish=i+1;
             while(finish<count) {
                 if(lineText[finish]=='\\' && finish+1<count) { finish+=2; continue; }
                 if(lineText[finish++]==quote) break;
             }
         } else if(ch>='0' && ch<='9') {
-            tokenColor=rgb(181,156,230);
+            tokenColor=rgb(207,155,255);
             while(finish<count && ((lineText[finish]>='0'&&lineText[finish]<='9') ||
                   lineText[finish]=='.' || lineText[finish]=='x' ||
                   (lineText[finish]>='a'&&lineText[finish]<='f') ||
@@ -935,14 +947,14 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
                (n==5 && !strncmp(lineText+start,"while",5)) ||
                (n==6 && !strncmp(lineText+start,"return",6)) ||
                (n==5 && !strncmp(lineText+start,"const",5)))
-                tokenColor=rgb(100,184,231);
+                tokenColor=rgb(105,190,255);
             else if((n==7 && !strncmp(lineText+start,"pinMode",7)) ||
                     (n==12 && !strncmp(lineText+start,"digitalWrite",12)) ||
                     (n==5 && !strncmp(lineText+start,"delay",5)) ||
                     (n==5 && !strncmp(lineText+start,"setup",5)) ||
                     (n==4 && !strncmp(lineText+start,"loop",4)) ||
                     (n==6 && !strncmp(lineText+start,"Serial",6)))
-                tokenColor=rgb(105,210,177);
+                tokenColor=rgb(75,245,190);
         }
         char token[192];
         int n=finish-start; if(n>190) n=190;
@@ -953,7 +965,7 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
     if(editorLineOf(editorCursor)==targetLine) {
         int column=editorCursor-editorLineStart(editorCursor);
         int cx=codeX+column*charW*scale;
-        fillRect(fb,pitch,w,h,cx,yy+2*scale,2*scale,lineH-4*scale,rgb(48,218,190));
+        fillRect(fb,pitch,w,h,cx,yy+2*scale,2*scale,lineH-4*scale,rgb(70,255,220));
     }
 }
 
@@ -962,7 +974,6 @@ static void draw_editor_content(void)
     if(!color_buffer[curr_fb] || !display_width || !display_height) return;
     u32 *fb=color_buffer[curr_fb];
     int w=(int)display_width,h=(int)display_height,pitch=(int)color_pitch;
-    editorEnsureCursorVisible();
     for(int line=0;line<18;++line) draw_editor_line(fb,pitch,w,h,line);
 }
 
