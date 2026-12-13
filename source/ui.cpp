@@ -36,8 +36,17 @@ static int settingsOpen = 0;
 
 static unsigned int dirtyFramebuffers = 3;
 static unsigned int editorDirtyFramebuffers = 0;
+static unsigned int editorFullDirty = 3;
+static unsigned int editorDirtyLines[2] = {0,0};
 static void invalidateDisplay(void) { dirtyFramebuffers = 3; }
-static void invalidateEditor(void) { editorDirtyFramebuffers = 3; }
+static void invalidateEditor(void) { editorFullDirty = 3; editorDirtyFramebuffers = 3; }
+static void invalidateEditorLine(int line)
+{
+    if(line<editorScrollLine || line>=editorScrollLine+18) { invalidateEditor(); return; }
+    unsigned int bit=1u<<(line-editorScrollLine);
+    editorDirtyLines[0]|=bit; editorDirtyLines[1]|=bit;
+    editorDirtyFramebuffers=3;
+}
 
 void ui_set_keyboard(int connected, int keyCode)
 {
@@ -534,64 +543,61 @@ static void label(u32 *fb, int pitch, int w, int h, FT_Face face,
 }
 
 
-static void draw_editor_content(void)
+static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
 {
-    if (!color_buffer[curr_fb] || !display_width || !display_height) return;
-    u32 *fb = color_buffer[curr_fb];
-    const int w=(int)display_width, h=(int)display_height, pitch=(int)color_pitch;
-    const int s=h>=1000?2:1;
-    const int topH=42*s, toolH=48*s, statusH=25*s, consoleH=150*s;
-    const int railW=54*s, explorerW=218*s;
-    const int workTop=topH+toolH;
-    const int consoleY=h-statusH-consoleH;
+    const int scale=h>=1000?2:1;
+    const int topH=42*scale, toolH=48*scale, statusH=25*scale, consoleH=150*scale;
+    const int railW=54*scale, explorerW=218*scale;
+    const int workTop=topH+toolH, consoleY=h-statusH-consoleH;
     const int editorX=railW+explorerW, editorW=w-editorX;
-    const int codeTop=workTop+52*s;
-    const int lineH=24*s, numberX=editorX+18*s;
-    const int codeX=editorX+68*s, fs=14*s;
+    const int codeTop=workTop+52*scale, lineH=24*scale;
+    const int numberX=editorX+18*scale, codeX=editorX+68*scale, fs=14*scale;
     const u32 bg=rgb(14,17,23), fg=rgb(224,231,239);
     const u32 numberColor=rgb(91,101,117);
     FT_Face mono=monoFace?monoFace:regularFace;
+    int yy=codeTop+visibleLine*lineH;
+    if(yy+lineH>=consoleY) return;
+    fillRect(fb,pitch,w,h,editorX,yy,editorW,lineH,bg);
 
-    /* Clear only the code viewport; leave toolbar, explorer, console and status untouched. */
-    fillRect(fb,pitch,w,h,editorX,codeTop,editorW,consoleY-codeTop,bg);
-    editorEnsureCursorVisible();
-    int pos=0, lineIndex=0;
-    while(pos<editorLength && lineIndex<editorScrollLine)
-        if(editorBuffer[pos++]=='\n') ++lineIndex;
-    int visibleLine=0;
-    const int cursorLine=editorLineOf(editorCursor);
-    const int cursorColumn=editorCursor-editorLineStart(editorCursor);
-    while(visibleLine<18) {
-        int yy=codeTop+visibleLine*lineH;
-        if(yy+lineH>=consoleY) break;
-        int end=pos;
-        while(end<editorLength && editorBuffer[end]!='\n') ++end;
-        char num[8];
-        sprintf(num,"%d",editorScrollLine+visibleLine+1);
-        label(fb,pitch,w,h,mono,num,numberX,yy,fs-1,numberColor);
-        char lineText[192];
-        int count=end-pos;
-        if(count>180) count=180;
-        if(count>0) memcpy(lineText,editorBuffer+pos,(size_t)count);
-        lineText[count]=0;
-        if(editorHasSelection()) {
-            int selA=editorSelectionStart>pos?editorSelectionStart:pos;
-            int selB=editorSelectionEnd<end?editorSelectionEnd:end;
-            if(selB>selA) {
-                int sx=codeX+(selA-pos)*9*s;
-                int sw=(selB-selA)*9*s;
-                fillRect(fb,pitch,w,h,sx,yy+1*s,sw,lineH-2*s,rgb(47,91,112));
-            }
+    int targetLine=editorScrollLine+visibleLine;
+    int pos=0,line=0;
+    while(pos<editorLength && line<targetLine)
+        if(editorBuffer[pos++]=='\\n') ++line;
+    int end=pos;
+    while(end<editorLength && editorBuffer[end]!='\\n') ++end;
+
+    char num[8];
+    sprintf(num,"%d",targetLine+1);
+    label(fb,pitch,w,h,mono,num,numberX,yy,fs-1,numberColor);
+    char lineText[192];
+    int count=end-pos;
+    if(count>180) count=180;
+    if(count>0) memcpy(lineText,editorBuffer+pos,(size_t)count);
+    lineText[count]=0;
+    if(editorHasSelection()) {
+        int selA=editorSelectionStart>pos?editorSelectionStart:pos;
+        int selB=editorSelectionEnd<end?editorSelectionEnd:end;
+        if(selB>selA) {
+            int sx=codeX+(selA-pos)*9*scale;
+            int sw=(selB-selA)*9*scale;
+            fillRect(fb,pitch,w,h,sx,yy+scale,sw,lineH-2*scale,rgb(47,91,112));
         }
-        label(fb,pitch,w,h,mono,lineText,codeX,yy,fs,fg);
-        if(cursorLine==editorScrollLine+visibleLine) {
-            int cx=codeX+cursorColumn*9*s;
-            fillRect(fb,pitch,w,h,cx,yy+2*s,2*s,lineH-4*s,rgb(48,218,190));
-        }
-        pos=(end<editorLength)?end+1:end;
-        ++visibleLine;
-        if(end>=editorLength) break;
     }
+    label(fb,pitch,w,h,mono,lineText,codeX,yy,fs,fg);
+    if(editorLineOf(editorCursor)==targetLine) {
+        int column=editorCursor-editorLineStart(editorCursor);
+        int cx=codeX+column*9*scale;
+        fillRect(fb,pitch,w,h,cx,yy+2*scale,2*scale,lineH-4*scale,rgb(48,218,190));
+    }
+}
+
+static void draw_editor_content(void)
+{
+    if(!color_buffer[curr_fb] || !display_width || !display_height) return;
+    u32 *fb=color_buffer[curr_fb];
+    int w=(int)display_width,h=(int)display_height,pitch=(int)color_pitch;
+    editorEnsureCursorVisible();
+    for(int line=0;line<18;++line) draw_editor_line(fb,pitch,w,h,line);
 }
 
 static void draw_base_interface(void)
@@ -772,10 +778,10 @@ void ui_draw(void)
         draw_base_interface();
         dirtyFramebuffers &= ~(1u << index);
         editorDirtyFramebuffers &= ~(1u << index);
+        editorFullDirty &= ~(1u << index);
+        editorDirtyLines[index]=0;
         cursorWasDrawn[index] = 0;
     } else if (editorDirtyFramebuffers & (1u << index)) {
-        /* Restore the cursor before repainting only the editor viewport.
-           This also prevents a stale cursor image when the pointer is outside it. */
         if (cursorWasDrawn[index]) {
             for (int y=0; y<17; ++y) {
                 int py=savedCursorY[index]+y;
@@ -786,10 +792,19 @@ void ui_draw(void)
                         fb[py*stride+px]=cursorUnderlay[index][y*9+x];
                 }
             }
-            cursorWasDrawn[index] = 0;
+            cursorWasDrawn[index]=0;
         }
-        draw_editor_content();
-        editorDirtyFramebuffers &= ~(1u << index);
+        if(editorFullDirty & (1u<<index)) {
+            draw_editor_content();
+            editorFullDirty &= ~(1u<<index);
+            editorDirtyLines[index]=0;
+        } else {
+            unsigned int mask=editorDirtyLines[index];
+            for(int line=0;line<18;++line)
+                if(mask & (1u<<line)) draw_editor_line(fb,(int)color_pitch,w,h,line);
+            editorDirtyLines[index]=0;
+        }
+        editorDirtyFramebuffers &= ~(1u<<index);
     }
 
     if (cursorWasDrawn[index]) {
