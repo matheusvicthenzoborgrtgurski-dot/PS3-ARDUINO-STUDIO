@@ -46,27 +46,28 @@ int main(int argc, const char *argv[])
     atexit(program_exit_callback);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysutil_exit_callback, NULL);
 
-    // Isolated RSX diagnostic: deliberately do not initialize FreeType
-    // or call any UI code. A persistent magenta screen confirms that
-    // the basic display/clear/flip path is alive.
-    setRenderTarget(curr_fb);
-    rsxSetClearColor(context, 0xD020D0);
-    rsxSetClearDepthStencil(context, 0xffff);
-    rsxClearSurface(context, GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B |
-                    GCM_CLEAR_A | GCM_CLEAR_S | GCM_CLEAR_Z);
-    flip();
-
     padInfo padinfo;
     padData paddata;
+
+    // Match the known-good baseline: clear and flip continuously.
+    // No FreeType, UI code, or CPU framebuffer writes in this diagnostic.
     while (running) {
         sysUtilCheckCallback();
+
         ioPadGetInfo(&padinfo);
         for (int i = 0; i < MAX_PADS; ++i) {
             if (!padinfo.status[i]) continue;
             if (ioPadGetData(i, &paddata) == 0 && paddata.BTN_CROSS)
                 running = 0;
         }
-        usleep(10000);
+
+        setRenderTarget(curr_fb);
+        rsxSetClearColor(context, 0xD020D0);
+        rsxSetClearDepthStencil(context, 0xffff);
+        rsxClearSurface(context, GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B |
+                        GCM_CLEAR_A | GCM_CLEAR_S | GCM_CLEAR_Z);
+        flip();
     }
+
     return 0;
 }
