@@ -76,6 +76,7 @@ int main(int argc, const char *argv[])
         sysUtilCheckCallback();
         ioPadGetInfo(&padinfo);
         int mouseConnected = (mousePort >= 0);
+        int mouseButtons = 0;
         if (mouseConnected) {
             /* Consume buffered mouse events like PS3 AI to avoid dropped movement. */
             mouseDataList list;
@@ -87,6 +88,7 @@ int main(int argc, const char *argv[])
                     if (!motion->update) continue;
                     mouseX += (int)motion->x_axis * 3;
                     mouseY += (int)motion->y_axis * 3;
+                    mouseButtons = motion->buttons;
                 }
                 if (mouseX < 0) mouseX = 0;
                 if (mouseY < 0) mouseY = 0;
@@ -102,6 +104,8 @@ int main(int argc, const char *argv[])
                     running = 0;
                     break;
                 }
+                if ((key & KB_RAWDAT) && ((key & ~KB_RAWDAT) == KB_RAWKEY_F1))
+                    ui_open_settings();
                 ui_set_keyboard(1, (int)key);
             }
         }
@@ -109,14 +113,14 @@ int main(int argc, const char *argv[])
         if (!running) break;
 
         ui_set_keyboard(keyboardConnectedNow, 0);
-        ui_set_mouse(mouseX, mouseY, mouseConnected);
+        ui_set_mouse(mouseX, mouseY, mouseConnected, mouseButtons);
         for (int i = 0; i < MAX_PADS; ++i) {
             if (!padinfo.status[i]) continue;
 
             if (ioPadGetData(i, &paddata) == 0) {
                 ui_handle_input(paddata.BTN_TRIANGLE,paddata.BTN_LEFT,paddata.BTN_RIGHT,
                                 paddata.BTN_UP,paddata.BTN_DOWN,paddata.BTN_L1,
-                                paddata.BTN_R1,paddata.BTN_CIRCLE);
+                                paddata.BTN_R1,paddata.BTN_CIRCLE,paddata.BTN_START);
                 if (paddata.BTN_CROSS) running = 0;
             }
         }
