@@ -6,6 +6,7 @@ void ui_set_mouse(int x, int y, int visible, int buttons);
 void ui_open_settings(void);
 void ui_set_keyboard(int connected, int keyCode);
 void ui_handle_key(int code, int raw);
+void ui_set_modifiers(int ctrlDown);
 void ui_shutdown(void);
 void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int r1,int circle,int start);
 #endif
