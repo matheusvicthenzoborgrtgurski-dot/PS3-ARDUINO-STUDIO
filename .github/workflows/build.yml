@@ -1,0 +1,76 @@
+name: PS3 Arduino Studio - Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gh curl
+
+      - name: Download official PS3DEV SDK bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          asset="ps3dev-linux-X64.tar.gz"
+          release=$(gh api repos/ps3dev/ps3dev/releases --jq "
+            map(select(.prerelease and (.draft | not)))
+            | sort_by(.published_at) | reverse
+            | map(select(any(.assets[]; .name == \"$asset\")))
+            | .[0] // empty
+            | .assets[] | select(.name == \"$asset\") | .browser_download_url
+          ")
+          if [ -z "$release" ]; then
+            echo "::error::No official ps3dev Linux X64 SDK bundle was found."
+            exit 1
+          fi
+          echo "Downloading official SDK bundle: $release"
+          curl -fL --retry 3 "$release" -o "$RUNNER_TEMP/ps3dev-sdk.tar.gz"
+          tar -xzf "$RUNNER_TEMP/ps3dev-sdk.tar.gz" -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/ps3dev/ppu/bin/ppu-gcc"
+          test -f "$RUNNER_TEMP/ps3dev/ppu_rules"
+          echo "PS3DEV=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
+          echo "PSL1GHT=$RUNNER_TEMP/ps3dev" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/ps3dev/bin:$RUNNER_TEMP/ps3dev/ppu/bin:$RUNNER_TEMP/ps3dev/spu/bin" >> "$GITHUB_PATH"
+
+      - name: Verify toolchain
+        run: |
+          set -euo pipefail
+          ppu-gcc --version
+          ppu-g++ --version
+          test -f "$PSL1GHT/ppu_rules"
+
+      - name: Compile ELF and SELF
+        run: |
+          set -euo pipefail
+          make clean
+          make
+          test -s ps3-arduino-studio.elf
+          test -s ps3-arduino-studio.self
+          file ps3-arduino-studio.elf ps3-arduino-studio.self || true
+
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps3-arduino-studio-build
+          path: |
+            ps3-arduino-studio.elf
+            ps3-arduino-studio.self
+            ps3-arduino-studio.elf.map
+          if-no-files-found: error
+          retention-days: 14
