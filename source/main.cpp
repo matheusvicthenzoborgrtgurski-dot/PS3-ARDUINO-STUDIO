@@ -100,13 +100,16 @@ int main(int argc, const char *argv[])
         if (keyboardConnectedNow && ioKbRead((u32)keyboardPort, &kbData) == 0) {
             for (int k=0; k<kbData.nb_keycode; ++k) {
                 u16 key = kbData.keycode[k];
-                if ((key & KB_RAWDAT) && ((key & ~KB_RAWDAT) == KB_RAWKEY_ESC)) {
+                int raw = (key & KB_RAWDAT) != 0;
+                int code = raw ? (int)(key & ~KB_RAWDAT) : (int)key;
+                if (raw && code == KB_RAWKEY_ESC) {
                     running = 0;
                     break;
                 }
-                if ((key & KB_RAWDAT) && ((key & ~KB_RAWDAT) == KB_RAWKEY_F1))
+                if (raw && code == KB_RAWKEY_F1)
                     ui_open_settings();
-                ui_set_keyboard(1, (int)key);
+                ui_handle_key(code,raw);
+                ui_set_keyboard(1,(int)key);
             }
         }
         /* Stop before starting another render/flip when ESC was pressed. */
