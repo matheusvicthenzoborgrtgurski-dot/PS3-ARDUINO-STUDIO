@@ -1,4 +1,5 @@
 #include <stdlib.h>
+#include <string.h>
 #include <ppu-types.h>
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -6,75 +7,227 @@
 #include "rsxutil.h"
 #include "ui.h"
 
-// Stage 1 diagnostic: initialize FreeType and open the packaged fonts,
-// but do not rasterize glyphs or write pixels directly into RSX memory.
+extern u32 *color_buffer[2];
+
 static FT_Library ft = 0;
 static FT_Face regularFace = 0;
+static FT_Face mediumFace = 0;
+static FT_Face semiFace = 0;
 static FT_Face monoFace = 0;
-static int fontStatus = 0;
+static int fontsReady = 0;
+
+static u32 rgb(u32 r, u32 g, u32 b) { return (r << 16) | (g << 8) | b; }
+
+static u32 blend(u32 dst, u32 src, u32 a)
+{
+    u32 inv = 255 - a;
+    u32 r = ((((src >> 16) & 255) * a) + (((dst >> 16) & 255) * inv)) / 255;
+    u32 g = ((((src >> 8) & 255) * a) + (((dst >> 8) & 255) * inv)) / 255;
+    u32 b = (((src & 255) * a) + ((dst & 255) * inv)) / 255;
+    return rgb(r, g, b);
+}
 
 static void release_fonts(void)
 {
-    if (monoFace) {
-        FT_Done_Face(monoFace);
-        monoFace = 0;
-    }
-    if (regularFace) {
-        FT_Done_Face(regularFace);
-        regularFace = 0;
-    }
-    if (ft) {
-        FT_Done_FreeType(ft);
-        ft = 0;
-    }
+    if (monoFace && monoFace != regularFace) FT_Done_Face(monoFace);
+    monoFace = 0;
+    if (semiFace) { FT_Done_Face(semiFace); semiFace = 0; }
+    if (mediumFace) { FT_Done_Face(mediumFace); mediumFace = 0; }
+    if (regularFace) { FT_Done_Face(regularFace); regularFace = 0; }
+    if (ft) { FT_Done_FreeType(ft); ft = 0; }
+    fontsReady = 0;
 }
 
 int ui_init(void)
 {
     release_fonts();
-    fontStatus = 0;
-
-    if (FT_Init_FreeType(&ft) != 0) {
-        fontStatus = 1;
-        return 0;
-    }
-
-    // Installed PKG title ID is ARDUINO1; use an absolute path instead
-    // of relying on the process current working directory.
-    if (FT_New_Face(ft,
-        "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Regular.otf",
-        0, &regularFace) != 0) {
-        fontStatus = 2;
+    if (FT_Init_FreeType(&ft) != 0) return 0;
+    if (FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Regular.otf",
+                    0, &regularFace) != 0) {
         release_fonts();
         return 0;
     }
-
-    if (FT_New_Face(ft,
-        "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Go-Mono-Regular.ttf",
-        0, &monoFace) != 0) {
-        fontStatus = 3;
-        release_fonts();
-        return 0;
-    }
-
-    fontStatus = 4;
+    FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Medium.otf", 0, &mediumFace);
+    FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-SemiBold.otf", 0, &semiFace);
+    if (FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Go-Mono-Regular.ttf",
+                    0, &monoFace) != 0) monoFace = regularFace;
+    fontsReady = 1;
     return 1;
 }
 
-void ui_shutdown(void)
+void ui_shutdown(void) { release_fonts(); }
+
+static void fillRect(u32 *fb, int pitch, int w, int h,
+                     int x, int y, int rw, int rh, u32 color)
 {
-    release_fonts();
+    int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
+    int x1 = x + rw > w ? w : x + rw, y1 = y + rh > h ? h : y + rh;
+    if (x1 <= x0 || y1 <= y0) return;
+    int stride = pitch / 4;
+    for (int py = y0; py < y1; ++py) {
+        u32 *row = fb + py * stride;
+        for (int px = x0; px < x1; ++px) row[px] = color;
+    }
+}
+
+static void drawText(u32 *fb, int pitch, int w, int h, FT_Face face,
+                     const char *str, int x, int baseline, int size, u32 color)
+{
+    if (!fontsReady || !face || !str) return;
+    FT_Set_Pixel_Sizes(face, 0, (FT_UInt)size);
+    int penX = x, stride = pitch / 4;
+    while (*str) {
+        unsigned char ch = (unsigned char)*str++;
+        if (ch < 32) continue;
+        if (FT_Load_Char(face, ch, FT_LOAD_DEFAULT) != 0) continue;
+        if (FT_Render_Glyph(face->glyph, FT_RENDER_MODE_NORMAL) != 0) continue;
+        FT_Bitmap *bm = &face->glyph->bitmap;
+        int left = penX + face->glyph->bitmap_left;
+        int top = baseline - face->glyph->bitmap_top;
+        for (unsigned int by = 0; by < bm->rows; ++by) {
+            int sy = top + (int)by;
+            if (sy < 0 || sy >= h) continue;
+            const unsigned char *srcRow = bm->pitch >= 0
+                ? bm->buffer + by * bm->pitch
+                : bm->buffer + (bm->rows - 1 - by) * (unsigned int)(-bm->pitch);
+            for (unsigned int bx = 0; bx < bm->width; ++bx) {
+                int sx = left + (int)bx;
+                if (sx < 0 || sx >= w) continue;
+                unsigned int alpha = bm->pixel_mode == FT_PIXEL_MODE_GRAY ? srcRow[bx] :
+                    (bm->pixel_mode == FT_PIXEL_MODE_MONO
+                     ? ((srcRow[bx >> 3] & (0x80 >> (bx & 7))) ? 255 : 0) : 0);
+                if (alpha) {
+                    u32 *p = &fb[sy * stride + sx];
+                    *p = blend(*p, color, alpha);
+                }
+            }
+        }
+        penX += (int)(face->glyph->advance.x >> 6);
+    }
+}
+
+static void label(u32 *fb, int pitch, int w, int h, FT_Face face,
+                  const char *s, int x, int y, int size, u32 color)
+{
+    drawText(fb, pitch, w, h, face, s, x, y + size, size, color);
 }
 
 void ui_draw(void)
 {
-    // Use the RSX clear path only for this diagnostic build.
-    // This deliberately avoids CPU writes into RSX framebuffer memory.
-    if (!context) return;
+    if (!color_buffer[curr_fb] || !display_width || !display_height) return;
+    u32 *fb = color_buffer[curr_fb];
+    const int w = (int)display_width, h = (int)display_height, pitch = (int)color_pitch;
+    const int s = h >= 1000 ? 2 : 1;
 
-    rsxSetClearColor(context, fontStatus == 4 ? 0x29243F : 0x163A46);
-    rsxSetClearDepthStencil(context, 0xffff);
-    rsxClearSurface(context,
-        GCM_CLEAR_R | GCM_CLEAR_G | GCM_CLEAR_B |
-        GCM_CLEAR_A | GCM_CLEAR_S | GCM_CLEAR_Z);
+    const u32 bg=rgb(14,17,23), panel=rgb(22,26,35), panel2=rgb(27,32,42);
+    const u32 line=rgb(43,49,62), muted=rgb(132,143,160), fg=rgb(224,231,239);
+    const u32 aqua=rgb(48,218,190), purple=rgb(158,119,255), green=rgb(128,218,139);
+    const u32 orange=rgb(230,174,105), blue=rgb(112,169,255);
+    FT_Face regular = regularFace, strong = semiFace ? semiFace : regularFace;
+    FT_Face mono = monoFace ? monoFace : regularFace;
+
+    const int topH=42*s, toolH=48*s, statusH=25*s, consoleH=150*s;
+    const int railW=54*s, explorerW=218*s, workTop=topH+toolH;
+    const int consoleY=h-statusH-consoleH, editorX=railW+explorerW;
+    const int editorW=w-editorX;
+
+    fillRect(fb,pitch,w,h,0,0,w,h,bg);
+
+    /* Window title */
+    fillRect(fb,pitch,w,h,0,0,w,topH,panel);
+    fillRect(fb,pitch,w,h,0,topH-1,w,1,line);
+    fillRect(fb,pitch,w,h,16*s,12*s,18*s,18*s,aqua);
+    fillRect(fb,pitch,w,h,21*s,16*s,8*s,10*s,bg);
+    label(fb,pitch,w,h,strong,"PS3 ARDUINO STUDIO",43*s,10*s,15*s,fg);
+    label(fb,pitch,w,h,regular,"PROJECT  /  SKETCH_UNTITLED",270*s,12*s,12*s,muted);
+    label(fb,pitch,w,h,regular,"-   []   X",w-94*s,12*s,12*s,muted);
+
+    /* Toolbar */
+    fillRect(fb,pitch,w,h,0,topH,w,toolH,rgb(18,22,29));
+    fillRect(fb,pitch,w,h,0,workTop-1,w,1,line);
+    fillRect(fb,pitch,w,h,16*s,topH+9*s,94*s,30*s,rgb(24,70,66));
+    label(fb,pitch,w,h,strong,"VERIFY",37*s,topH+15*s,12*s,aqua);
+    fillRect(fb,pitch,w,h,119*s,topH+9*s,94*s,30*s,rgb(31,54,48));
+    label(fb,pitch,w,h,strong,"UPLOAD",141*s,topH+15*s,12*s,green);
+    fillRect(fb,pitch,w,h,230*s,topH+9*s,1,30*s,line);
+    fillRect(fb,pitch,w,h,250*s,topH+9*s,310*s,30*s,panel2);
+    label(fb,pitch,w,h,regular,"BOARD  |  Arduino Uno",264*s,topH+15*s,12*s,fg);
+    label(fb,pitch,w,h,regular,"BOARD NOT CONNECTED",w-210*s,topH+16*s,10*s,muted);
+
+    /* Activity rail */
+    fillRect(fb,pitch,w,h,0,workTop,railW,consoleY-workTop,rgb(17,21,28));
+    fillRect(fb,pitch,w,h,railW-1,workTop,1,consoleY-workTop,line);
+    fillRect(fb,pitch,w,h,0,workTop+14*s,3*s,34*s,aqua);
+    label(fb,pitch,w,h,strong,"F",20*s,workTop+13*s,18*s,aqua);
+    label(fb,pitch,w,h,regular,"B",20*s,workTop+66*s,17*s,muted);
+    label(fb,pitch,w,h,regular,"L",20*s,workTop+112*s,17*s,muted);
+    label(fb,pitch,w,h,regular,"S",20*s,workTop+158*s,17*s,muted);
+    label(fb,pitch,w,h,regular,"D",20*s,workTop+204*s,17*s,muted);
+
+    /* Explorer */
+    fillRect(fb,pitch,w,h,railW,workTop,explorerW,consoleY-workTop,panel);
+    fillRect(fb,pitch,w,h,railW+explorerW-1,workTop,1,consoleY-workTop,line);
+    label(fb,pitch,w,h,strong,"EXPLORER",railW+16*s,workTop+13*s,11*s,muted);
+    label(fb,pitch,w,h,strong,"SKETCH_UNTITLED",railW+14*s,workTop+43*s,11*s,fg);
+    label(fb,pitch,w,h,regular,"v  sketch",railW+23*s,workTop+73*s,12*s,aqua);
+    label(fb,pitch,w,h,regular,"    sketch.ino",railW+34*s,workTop+100*s,12*s,fg);
+    label(fb,pitch,w,h,regular,"    README.md",railW+34*s,workTop+128*s,12*s,muted);
+    fillRect(fb,pitch,w,h,railW+10*s,workTop+151*s,explorerW-20*s,1,line);
+    label(fb,pitch,w,h,strong,"BOARDS",railW+16*s,workTop+169*s,11*s,muted);
+    label(fb,pitch,w,h,regular,"No board selected",railW+16*s,workTop+194*s,11*s,muted);
+    label(fb,pitch,w,h,strong,"LIBRARIES",railW+16*s,workTop+235*s,11*s,muted);
+    label(fb,pitch,w,h,regular,"Manage libraries...",railW+16*s,workTop+260*s,11*s,muted);
+
+    /* Editor tabs */
+    fillRect(fb,pitch,w,h,editorX,workTop,editorW,38*s,panel);
+    fillRect(fb,pitch,w,h,editorX,workTop+37*s,editorW,1,line);
+    fillRect(fb,pitch,w,h,editorX+1,workTop+1,150*s,36*s,bg);
+    fillRect(fb,pitch,w,h,editorX+1,workTop+35*s,150*s,2*s,aqua);
+    label(fb,pitch,w,h,regular,"sketch.ino   x",editorX+15*s,workTop+11*s,12*s,fg);
+    label(fb,pitch,w,h,regular,"+",editorX+166*s,workTop+10*s,16*s,muted);
+    label(fb,pitch,w,h,regular,"...",w-35*s,workTop+11*s,14*s,muted);
+
+    const int codeTop=workTop+52*s, lineH=24*s, numberX=editorX+18*s;
+    const int codeX=editorX+68*s, fs=14*s;
+    const u32 numberColor=rgb(91,101,117), comment=rgb(116,133,126);
+    const char *code[]={
+        "// PS3 Arduino Studio","","void setup() {","  Serial.begin(9600);",
+        "  pinMode(LED_BUILTIN, OUTPUT);","}","","void loop() {",
+        "  digitalWrite(LED_BUILTIN, HIGH);","  delay(500);",
+        "  digitalWrite(LED_BUILTIN, LOW);","  delay(500);","}"
+    };
+    for(int i=0;i<13;++i) {
+        int yy=codeTop+i*lineH;
+        if(yy+lineH>=consoleY) break;
+        char num[4]; int n=i+1, p=0;
+        if(n>=10) num[p++]=(char)('0'+n/10);
+        num[p++]=(char)('0'+n%10); num[p]=0;
+        label(fb,pitch,w,h,mono,num,numberX,yy,fs-1,numberColor);
+        u32 c=fg;
+        if(i==0) c=comment;
+        else if(i==2||i==5||i==7||i==12) c=purple;
+        else if(i==3||i==4||i==8||i==9||i==10||i==11)
+            c=(i==9||i==11)?orange:aqua;
+        label(fb,pitch,w,h,mono,code[i],codeX,yy,fs,c);
+    }
+    fillRect(fb,pitch,w,h,codeX+5*s,codeTop+2*lineH,2*s,lineH,aqua);
+
+    /* Console */
+    fillRect(fb,pitch,w,h,editorX,consoleY,w-editorX,consoleH,rgb(17,21,28));
+    fillRect(fb,pitch,w,h,editorX,consoleY,w-editorX,1,line);
+    label(fb,pitch,w,h,strong,"OUTPUT",editorX+18*s,consoleY+10*s,11*s,fg);
+    label(fb,pitch,w,h,regular,"PROBLEMS",editorX+100*s,consoleY+10*s,11*s,muted);
+    label(fb,pitch,w,h,regular,"DEBUG CONSOLE",editorX+198*s,consoleY+10*s,11*s,muted);
+    label(fb,pitch,w,h,regular,"SERIAL MONITOR",editorX+330*s,consoleY+10*s,11*s,muted);
+    fillRect(fb,pitch,w,h,editorX+15*s,consoleY+33*s,54*s,2*s,aqua);
+    label(fb,pitch,w,h,mono,"PS3 Arduino Studio ready.",editorX+18*s,consoleY+48*s,11*s,green);
+    label(fb,pitch,w,h,mono,"Interface preview - compiler and upload are not active yet.",
+          editorX+18*s,consoleY+70*s,10*s,muted);
+
+    /* Status */
+    fillRect(fb,pitch,w,h,0,h-statusH,w,statusH,rgb(24,78,72));
+    label(fb,pitch,w,h,strong,"READY",12*s,h-statusH+4*s,10*s,rgb(230,255,250));
+    label(fb,pitch,w,h,regular,"Arduino Uno  |  C++  |  UTF-8",
+          100*s,h-statusH+4*s,10*s,rgb(214,231,228));
+    (void)blue;
 }
