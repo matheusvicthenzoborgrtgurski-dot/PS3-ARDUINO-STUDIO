@@ -8,6 +8,14 @@
 #include "rsxutil.h"
 #include "ui.h"
 
+/* Assets are embedded into the SELF by the CI-generated assembly file.
+   This avoids depending on PS3 VFS mount paths at runtime. */
+extern "C" {
+extern const unsigned char ps3_inter_regular_start[], ps3_inter_regular_end[];
+extern const unsigned char ps3_inter_medium_start[], ps3_inter_medium_end[];
+extern const unsigned char ps3_inter_semibold_start[], ps3_inter_semibold_end[];
+extern const unsigned char ps3_go_mono_start[], ps3_go_mono_end[];
+
 static int mouseX = 640, mouseY = 360, mouseVisible = 0;
 static int keyboardConnected = 0, lastKeyCode = 0;
 
@@ -34,6 +42,7 @@ static FT_Face mediumFace = 0;
 static FT_Face semiFace = 0;
 static FT_Face monoFace = 0;
 static int fontsReady = 0;
+static int fontInterLoaded = 0;
 
 static float viewScale = 0.90f;
 static int viewOffsetX = 0, viewOffsetY = 0;
@@ -63,57 +72,35 @@ struct UiIcon { const char *name; unsigned int width, height; unsigned char *pix
 static UiIcon uiIcons[12];
 static int uiIconCount = 0;
 
-static FILE *openAsset(const char *folder, const char *file, char *resolved, size_t resolvedSize)
-{
-    const char *roots[] = {
-        "/app_home/USRDIR/assets",
-        "/dev_hdd0/game/ARDUINO1/USRDIR/assets",
-        "assets"
-    };
-    for (unsigned int i = 0; i < sizeof(roots)/sizeof(roots[0]); ++i) {
-        snprintf(resolved, resolvedSize, "%s/%s/%s", roots[i], folder, file);
-        FILE *asset = fopen(resolved, "rb");
-        if (asset) return asset;
-    }
-    return 0;
-}
-
-static int resolveAssetPath(const char *folder, const char *file, char *resolved, size_t resolvedSize)
-{
-    const char *roots[] = {
-        "/app_home/USRDIR/assets",
-        "/dev_hdd0/game/ARDUINO1/USRDIR/assets",
-        "assets"
-    };
-    for (unsigned int i = 0; i < sizeof(roots)/sizeof(roots[0]); ++i) {
-        snprintf(resolved, resolvedSize, "%s/%s/%s", roots[i], folder, file);
-        FILE *test = fopen(resolved, "rb");
-        if (test) { fclose(test); return 1; }
-    }
-    return 0;
-}
-
 static void loadIcon(const char *name)
 {
     if (uiIconCount >= 12) return;
-    char filename[96], path[192];
-    snprintf(filename, sizeof(filename), "%s.rgba", name);
-    FILE *f = openAsset("icons", filename, path, sizeof(path));
-    if (!f) return;
-    unsigned char header[8];
-    if (fread(header, 1, sizeof(header), f) != sizeof(header) ||
-        header[0] != 'R' || header[1] != 'G' || header[2] != 'B' || header[3] != 'A') {
-        fclose(f); return;
-    }
-    unsigned int iw = ((unsigned int)header[4] << 8) | header[5];
-    unsigned int ih = ((unsigned int)header[6] << 8) | header[7];
-    if (!iw || !ih || iw > 128 || ih > 128) { fclose(f); return; }
-    unsigned char *pixels = (unsigned char *)malloc(iw * ih * 4);
-    if (!pixels) { fclose(f); return; }
-    if (fread(pixels, 4, iw * ih, f) != iw * ih) {
-        free(pixels); fclose(f); return;
-    }
-    fclose(f);
+    const unsigned char *blob = 0;
+    size_t blobSize = 0;
+#define SELECT_ICON(n, sym) \
+    if (strcmp(name, n) == 0) { blob = ps3_icon_##sym##_start; blobSize = (size_t)(ps3_icon_##sym##_end - ps3_icon_##sym##_start); }
+    SELECT_ICON("files", files)
+    else SELECT_ICON("boards", boards)
+    else SELECT_ICON("libraries", libraries)
+    else SELECT_ICON("search", search)
+    else SELECT_ICON("debug", debug)
+    else SELECT_ICON("serial", serial)
+    else SELECT_ICON("settings", settings)
+    else SELECT_ICON("verify", verify)
+    else SELECT_ICON("upload", upload)
+    else SELECT_ICON("folder", folder)
+    else SELECT_ICON("new-file", new_file)
+#undef SELECT_ICON
+    if (!blob || blobSize < 8 || blob[0] != 'R' || blob[1] != 'G' ||
+        blob[2] != 'B' || blob[3] != 'A') return;
+    unsigned int iw = ((unsigned int)blob[4] << 8) | blob[5];
+    unsigned int ih = ((unsigned int)blob[6] << 8) | blob[7];
+    if (!iw || !ih || iw > 128 || ih > 128) return;
+    size_t bytes = (size_t)iw * (size_t)ih * 4;
+    if (blobSize != bytes + 8) return;
+    unsigned char *pixels = (unsigned char *)malloc(bytes);
+    if (!pixels) return;
+    memcpy(pixels, blob + 8, bytes);
     uiIcons[uiIconCount].name = name;
     uiIcons[uiIconCount].width = iw;
     uiIcons[uiIconCount].height = ih;
@@ -174,6 +161,7 @@ static void release_fonts(void)
     if (regularFace) { FT_Done_Face(regularFace); regularFace = 0; }
     if (ft) { FT_Done_FreeType(ft); ft = 0; }
     fontsReady = 0;
+    fontInterLoaded = 0;
 }
 
 int ui_init(void)
@@ -182,19 +170,18 @@ int ui_init(void)
     loadDisplayConfig();
     if (FT_Init_FreeType(&ft) != 0) return 0;
 
-    char fontPath[192];
-    int interLoaded = 0;
-    if (resolveAssetPath("fonts", "Inter-Regular.otf", fontPath, sizeof(fontPath)) &&
-        FT_New_Face(ft, fontPath, 0, &regularFace) == 0) {
-        interLoaded = 1;
-        if (resolveAssetPath("fonts", "Inter-Medium.otf", fontPath, sizeof(fontPath)))
-            FT_New_Face(ft, fontPath, 0, &mediumFace);
-        if (resolveAssetPath("fonts", "Inter-SemiBold.otf", fontPath, sizeof(fontPath)))
-            FT_New_Face(ft, fontPath, 0, &semiFace);
+    if (FT_New_Memory_Face(ft, ps3_inter_regular_start,
+            (FT_Long)(ps3_inter_regular_end - ps3_inter_regular_start), 0, &regularFace) == 0) {
+        fontInterLoaded = 1;
+        FT_New_Memory_Face(ft, ps3_inter_medium_start,
+            (FT_Long)(ps3_inter_medium_end - ps3_inter_medium_start), 0, &mediumFace);
+        FT_New_Memory_Face(ft, ps3_inter_semibold_start,
+            (FT_Long)(ps3_inter_semibold_end - ps3_inter_semibold_start), 0, &semiFace);
     }
 
-    if (resolveAssetPath("fonts", "Go-Mono-Regular.ttf", fontPath, sizeof(fontPath)))
-        FT_New_Face(ft, fontPath, 0, &monoFace);
+    if (FT_New_Memory_Face(ft, ps3_go_mono_start,
+            (FT_Long)(ps3_go_mono_end - ps3_go_mono_start), 0, &monoFace) != 0)
+        monoFace = 0;
 
     if (!regularFace && monoFace) regularFace = monoFace;
     if (!monoFace && regularFace) monoFace = regularFace;
@@ -209,7 +196,6 @@ int ui_init(void)
     loadIcon("search"); loadIcon("debug"); loadIcon("serial");
     loadIcon("settings"); loadIcon("verify"); loadIcon("upload");
     loadIcon("folder"); loadIcon("new-file");
-    (void)interLoaded;
     return 1;
 }
 
@@ -480,7 +466,9 @@ static void draw_base_interface(void)
         label(fb,pitch,w,h,regular,"CIRCLE: reset   |   TRIANGLE: close and save",px+22*s,py+164*s,10*s,muted);
     }
     char assetStatus[80];
-    sprintf(assetStatus, "ASSETS: FONT OK  |  ICONS %d/11", uiIconCount);
+    sprintf(assetStatus, "FONT: %s | ICONS %d/11",
+            !fontsReady ? "BITMAP FALLBACK" : (fontInterLoaded ? "INTER" : "GO MONO"),
+            uiIconCount);
     label(fb,pitch,w,h,mono,assetStatus,editorX+18*s,consoleY+91*s,10*s,
           uiIconCount == 11 ? green : orange);
     (void)blue;
