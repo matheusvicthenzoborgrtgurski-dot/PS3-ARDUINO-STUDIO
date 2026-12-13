@@ -96,6 +96,7 @@ static int editorFontSize=14;
 static int editorDialogMode=0; /* 0 none, 1 find, 2 replace, 3 go-to-line */
 static int editorDialogFocus=0;
 static char editorFindText[64]={0}, editorReplaceText[64]={0}, editorLineText[16]={0};
+static char editorClipboard[4096]={0};
 static int editorLastFind=-1;
 static void editorCapture(EditorSnapshot *snap)
 {
@@ -213,6 +214,31 @@ static void editorInsertNewline(void)
         editorBuffer[editorCursor++]=' '; ++editorLength;
     }
     editorClearSelection(); invalidateEditor();
+}
+static void editorCopy(void)
+{
+    if(!editorHasSelection()) return;
+    int n=editorSelectionEnd-editorSelectionStart;
+    if(n>=(int)sizeof(editorClipboard)) n=(int)sizeof(editorClipboard)-1;
+    memcpy(editorClipboard,editorBuffer+editorSelectionStart,(size_t)n); editorClipboard[n]=0;
+}
+static void editorCut(void)
+{
+    if(!editorHasSelection()) return;
+    editorCopy(); editorSaveUndo(); editorDeleteSelection();
+}
+static void editorPaste(void)
+{
+    int n=(int)strlen(editorClipboard); if(n<=0) return;
+    int selected=editorHasSelection();
+    int removeCount=selected?editorSelectionEnd-editorSelectionStart:0;
+    if(editorLength-removeCount+n >= (int)sizeof(editorBuffer)) return;
+    editorSaveUndo(); if(selected) editorDeleteSelection();
+    int oldLine=editorLineOf(editorCursor);
+    memmove(editorBuffer+editorCursor+n,editorBuffer+editorCursor,(size_t)(editorLength-editorCursor+1));
+    memcpy(editorBuffer+editorCursor,editorClipboard,(size_t)n);
+    editorCursor+=n; editorLength+=n; editorClearSelection();
+    if(memchr(editorClipboard,'\n',(size_t)n)) invalidateEditor(); else invalidateEditorLine(oldLine);
 }
 static void editorInsertSpaces(int count)
 {
@@ -454,6 +480,9 @@ static void handleEditorKey(int code,int raw)
         editorUndo(); return;
     }
     if(keyboardCtrlDown && (code=='y' || code=='Y')) { editorRedo(); return; }
+    if(keyboardCtrlDown && (code=='c' || code=='C')) { editorCopy(); return; }
+    if(keyboardCtrlDown && (code=='x' || code=='X')) { editorCut(); return; }
+    if(keyboardCtrlDown && (code=='v' || code=='V')) { editorPaste(); return; }
     if(keyboardCtrlDown && (code=='f' || code=='F')) { editorDialogOpen(1); return; }
     if(keyboardCtrlDown && (code=='h' || code=='H')) { editorDialogOpen(2); return; }
     if(keyboardCtrlDown && (code=='g' || code=='G')) { editorDialogOpen(3); return; }
