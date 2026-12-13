@@ -2,7 +2,7 @@
 #define PS3_ARDUINO_STUDIO_UI_H
 int ui_init(void);
 void ui_draw(void);
-void ui_set_mouse(int x, int y, int visible, int buttons);
+void ui_set_mouse(int x, int y, int visible, int buttons, int wheel);
 void ui_open_settings(void);
 void ui_set_keyboard(int connected, int keyCode);
 void ui_handle_key(int code, int raw);
