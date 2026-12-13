@@ -24,7 +24,7 @@ CXXFLAGS  = $(CFLAGS)
 CXXFLAGS += -I$(PS3DEV)/portlibs/ppu/include -I$(PS3DEV)/portlibs/ppu/include/freetype2
 LDFLAGS   = $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
-LIBS      := -L$(PS3DEV)/portlibs/ppu/lib -lfreetype -lrsx -lgcm_sys -lio -lsysutil -lrt -llv2 -lm
+LIBS      := -L$(PS3DEV)/portlibs/ppu/lib -lfreetype -lz -lrsx -lgcm_sys -lio -lsysutil -lrt -llv2 -lm
 LIBDIRS   :=
 
 ifneq ($(BUILD),$(notdir $(CURDIR)))
