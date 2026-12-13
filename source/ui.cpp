@@ -16,6 +16,25 @@ static FT_Face semiFace = 0;
 static FT_Face monoFace = 0;
 static int fontsReady = 0;
 
+static float viewScale = 0.90f;
+static int viewOffsetX = 0, viewOffsetY = 0;
+static int calibrationOpen = 0, calibrationItem = 0;
+static int clampInt(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+static void loadDisplayConfig(void)
+{
+    FILE *f = fopen("/dev_hdd0/tmp/ps3-arduino-studio-display.cfg", "r");
+    if (f) { int sc=90, ox=0, oy=0; if (fscanf(f,"%d %d %d",&sc,&ox,&oy)==3) {
+        viewScale=(float)clampInt(sc,70,100)/100.0f;
+        viewOffsetX=clampInt(ox,-8,8); viewOffsetY=clampInt(oy,-8,8);
+    } fclose(f); }
+}
+static void saveDisplayConfig(void)
+{
+    FILE *f=fopen("/dev_hdd0/tmp/ps3-arduino-studio-display.cfg","w");
+    if(f) { fprintf(f,"%d %d %d",(int)(viewScale*100.0f),viewOffsetX,viewOffsetY); fclose(f); }
+}
+static int scaledCoord(int v, int center, float scale) { return center + (int)((v-center)*scale); }
+
 static u32 rgb(u32 r, u32 g, u32 b) { return (r << 16) | (g << 8) | b; }
 
 static u32 blend(u32 dst, u32 src, u32 a)
@@ -41,6 +60,7 @@ static void release_fonts(void)
 int ui_init(void)
 {
     release_fonts();
+    loadDisplayConfig();
     if (FT_Init_FreeType(&ft) != 0) return 0;
     if (FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Regular.otf",
                     0, &regularFace) != 0) {
@@ -60,6 +80,10 @@ void ui_shutdown(void) { release_fonts(); }
 static void fillRect(u32 *fb, int pitch, int w, int h,
                      int x, int y, int rw, int rh, u32 color)
 {
+
+    x=scaledCoord(x,w/2,viewScale)+(viewOffsetX*w)/100;
+    y=scaledCoord(y,h/2,viewScale)+(viewOffsetY*h)/100;
+    rw=(int)(rw*viewScale); rh=(int)(rh*viewScale);
     int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y;
     int x1 = x + rw > w ? w : x + rw, y1 = y + rh > h ? h : y + rh;
     if (x1 <= x0 || y1 <= y0) return;
@@ -121,7 +145,11 @@ static void drawBitmapText(u32 *fb,int pitch,int w,int h,const char *str,
 static void drawText(u32 *fb, int pitch, int w, int h, FT_Face face,
                      const char *str, int x, int baseline, int size, u32 color)
 {
+
     if (!str) return;
+    x=scaledCoord(x,w/2,viewScale)+(viewOffsetX*w)/100;
+    baseline=scaledCoord(baseline,h/2,viewScale)+(viewOffsetY*h)/100;
+    size=(int)(size*viewScale); if(size<7) size=7;
     if (!fontsReady || !face) { drawBitmapText(fb,pitch,w,h,str,x,baseline,size,color); return; }
     FT_Set_Pixel_Sizes(face, 0, (FT_UInt)size);
     int penX = x, stride = pitch / 4;
@@ -167,6 +195,11 @@ void ui_draw(void)
     u32 *fb = color_buffer[curr_fb];
     const int w = (int)display_width, h = (int)display_height, pitch = (int)color_pitch;
     const int s = h >= 1000 ? 2 : 1;
+    /* Clear the complete framebuffer first; scaled content leaves safe margins. */
+    for (int cy=0; cy<h; ++cy) {
+        u32 *row=fb+cy*(pitch/4);
+        for (int cx=0; cx<w; ++cx) row[cx]=rgb(3,5,8);
+    }
 
     const u32 bg=rgb(14,17,23), panel=rgb(22,26,35), panel2=rgb(27,32,42);
     const u32 line=rgb(43,49,62), muted=rgb(132,143,160), fg=rgb(224,231,239);
@@ -278,5 +311,41 @@ void ui_draw(void)
     label(fb,pitch,w,h,strong,"READY",12*s,h-statusH+4*s,10*s,rgb(230,255,250));
     label(fb,pitch,w,h,regular,"Arduino Uno  |  C++  |  UTF-8",
           100*s,h-statusH+4*s,10*s,rgb(214,231,228));
+
+    if(calibrationOpen) {
+        const int pw=430*s, ph=190*s, px=(w-pw)/2, py=(h-ph)/2;
+        fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(29,35,46));
+        fillRect(fb,pitch,w,h,px,py,pw,2*s,aqua);
+        label(fb,pitch,w,h,strong,"DISPLAY CALIBRATION",px+22*s,py+17*s,16*s,fg);
+        label(fb,pitch,w,h,regular,"L1 / R1: select setting   |   ARROWS: adjust",px+22*s,py+49*s,10*s,muted);
+        label(fb,pitch,w,h,regular,calibrationItem==0?"> SCALE": "  SCALE",px+22*s,py+82*s,12*s,calibrationItem==0?aqua:fg);
+        label(fb,pitch,w,h,regular,calibrationItem==1?"> HORIZONTAL": "  HORIZONTAL",px+22*s,py+108*s,12*s,calibrationItem==1?aqua:fg);
+        label(fb,pitch,w,h,regular,calibrationItem==2?"> VERTICAL": "  VERTICAL",px+22*s,py+134*s,12*s,calibrationItem==2?aqua:fg);
+        char value[48];
+        if(calibrationItem==0) sprintf(value,"VALUE: %d%%",(int)(viewScale*100.0f));
+        else if(calibrationItem==1) sprintf(value,"VALUE: %d",viewOffsetX);
+        else sprintf(value,"VALUE: %d",viewOffsetY);
+        label(fb,pitch,w,h,mono,value,px+260*s,py+102*s,12*s,green);
+        label(fb,pitch,w,h,regular,"CIRCLE: reset   |   TRIANGLE: close and save",px+22*s,py+164*s,10*s,muted);
+    }
     (void)blue;
+}
+
+void ui_handle_input(int triangle,int left,int right,int up,int down,int l1,int r1,int circle)
+{
+    static int wasTriangle=0,wasLeft=0,wasRight=0,wasUp=0,wasDown=0,wasL1=0,wasR1=0,wasCircle=0;
+    if(triangle&&!wasTriangle) { calibrationOpen=!calibrationOpen; if(!calibrationOpen) saveDisplayConfig(); }
+    if(calibrationOpen) {
+        if(l1&&!wasL1) calibrationItem=(calibrationItem+2)%3;
+        if(r1&&!wasR1) calibrationItem=(calibrationItem+1)%3;
+        int delta=(right&&!wasRight)||(up&&!wasUp)?1:((left&&!wasLeft)||(down&&!wasDown)?-1:0);
+        if(delta) {
+            if(calibrationItem==0) viewScale=(float)clampInt((int)(viewScale*100.0f)+delta,70,100)/100.0f;
+            else if(calibrationItem==1) viewOffsetX=clampInt(viewOffsetX+delta,-8,8);
+            else viewOffsetY=clampInt(viewOffsetY+delta,-8,8);
+        }
+        if(circle&&!wasCircle) { viewScale=0.90f; viewOffsetX=0; viewOffsetY=0; }
+    }
+    wasTriangle=triangle; wasLeft=left; wasRight=right; wasUp=up; wasDown=down;
+    wasL1=l1; wasR1=r1; wasCircle=circle;
 }
