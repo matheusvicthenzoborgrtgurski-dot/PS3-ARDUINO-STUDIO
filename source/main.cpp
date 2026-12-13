@@ -74,6 +74,6 @@ int main(int argc, const char *argv[])
         flip();
     }
 
-    free(host_addr);
+    // Keep the RSX command buffer alive until the atexit cleanup finishes.
     return 0;
 }
