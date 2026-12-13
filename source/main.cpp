@@ -48,12 +48,12 @@ static int abnt2Translate(u16 key,const KbData *data)
             case 0x31: cp=shift?'}':']'; break;
             case 0x33: cp=shift?0x00C7:0x00E7; break;
             case 0x34: abnt2DeadKey=shift?4:3; return 0; /* circumflex / tilde */
-            case 0x35: cp=shift?'"':'\\''; break;
+            case 0x35: cp=shift?0x22:0x27; break;
             case 0x36: cp=shift?'<':','; break;
             case 0x37: cp=shift?'>':'.'; break;
             case 0x38: cp=shift?':':';'; break;
             case 0x87: cp=shift?'?':'/'; break;
-            case 0x64: cp=shift?'|':'\\'; break;
+            case 0x64: cp=shift?0x7C:0x5C; break;
             case 0x32: cp=shift?'~':'#'; break;
             case 0x2C: cp=' '; break;
             default:
@@ -68,7 +68,7 @@ static int abnt2Translate(u16 key,const KbData *data)
     if(abnt2DeadKey && cp) {
         int composed=abnt2Compose(abnt2DeadKey,cp);
         if(composed) cp=composed;
-        else if(cp==' ') cp=abnt2DeadKey==1?0x00B4:abnt2DeadKey==2?'\\x60':abnt2DeadKey==3?'~':'^';
+        else if(cp==' ') cp=abnt2DeadKey==1?0x00B4:abnt2DeadKey==2?96:abnt2DeadKey==3?'~':'^';
         else { abnt2PendingExtra=cp; cp=abnt2DeadKey==1?0x00B4:abnt2DeadKey==2?'\\x60':abnt2DeadKey==3?'~':'^'; }
         abnt2DeadKey=0;
     }
