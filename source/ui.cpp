@@ -34,6 +34,7 @@ static int mouseButtons = 0, previousMouseButtons = 0;
 static int keyboardConnected = 0;
 static int settingsOpen = 0;
 
+static int editorScrollLine;
 static unsigned int dirtyFramebuffers = 3;
 static unsigned int editorDirtyFramebuffers = 0;
 static unsigned int editorFullDirty = 3;
@@ -142,30 +143,37 @@ static void editorInsert(char ch)
     editorBuffer[editorCursor++]=ch;
     ++editorLength;
     editorClearSelection();
-    invalidateEditor();
+    if(selected || ch=='\n') invalidateEditor();
+    else invalidateEditorLine(oldLine);
 }
 static void editorBackspace(void)
 {
     if(editorHasSelection()) { editorSaveUndo(); editorDeleteSelection(); return; }
     if(editorCursor<=0) return;
     editorSaveUndo(); editorClearSelection();
+    int oldLine=editorLineOf(editorCursor);
+    int joinsLines=(editorBuffer[editorCursor-1]=='\n');
     memmove(editorBuffer+editorCursor-1,editorBuffer+editorCursor,
             (size_t)(editorLength-editorCursor+1));
     --editorCursor; --editorLength;
-    invalidateEditor();
+    if(joinsLines) invalidateEditor(); else invalidateEditorLine(oldLine);
 }
 static void editorDelete(void)
 {
     if(editorHasSelection()) { editorSaveUndo(); editorDeleteSelection(); return; }
     if(editorCursor>=editorLength) return;
     editorSaveUndo(); editorClearSelection();
+    int oldLine=editorLineOf(editorCursor);
+    int splitsLines=(editorBuffer[editorCursor]=='\n');
     memmove(editorBuffer+editorCursor,editorBuffer+editorCursor+1,
             (size_t)(editorLength-editorCursor));
     --editorLength;
-    invalidateEditor();
+    if(splitsLines) invalidateEditor(); else invalidateEditorLine(oldLine);
 }
 static void editorMoveVertical(int direction)
 {
+    int oldLine=editorLineOf(editorCursor);
+    int oldScroll=editorScrollLine;
     int start=editorLineStart(editorCursor);
     int column=editorCursor-start;
     if(direction<0) {
@@ -182,7 +190,9 @@ static void editorMoveVertical(int direction)
         int nextLen=nextEnd-nextStart;
         editorCursor=nextStart+(column<nextLen?column:nextLen);
     }
-    invalidateEditor();
+    editorEnsureCursorVisible();
+    if(oldScroll!=editorScrollLine) invalidateEditor();
+    else { invalidateEditorLine(oldLine); invalidateEditorLine(editorLineOf(editorCursor)); }
 }
 static void editorEnsureCursorVisible(void)
 {
@@ -206,8 +216,8 @@ static void handleEditorKey(int code,int raw)
     }
     if(raw) {
         switch(code) {
-            case KB_RAWKEY_LEFT_ARROW: editorClearSelection(); if(editorCursor>0) { --editorCursor; invalidateEditor(); } return;
-            case KB_RAWKEY_RIGHT_ARROW: editorClearSelection(); if(editorCursor<editorLength) { ++editorCursor; invalidateEditor(); } return;
+            case KB_RAWKEY_LEFT_ARROW: { int ln=editorLineOf(editorCursor); editorClearSelection(); if(editorCursor>0) { --editorCursor; invalidateEditorLine(ln); } return; }
+            case KB_RAWKEY_RIGHT_ARROW: { int ln=editorLineOf(editorCursor); editorClearSelection(); if(editorCursor<editorLength) { ++editorCursor; invalidateEditorLine(ln); } return; }
             case KB_RAWKEY_UP_ARROW: editorClearSelection(); editorMoveVertical(-1); return;
             case KB_RAWKEY_DOWN_ARROW: editorClearSelection(); editorMoveVertical(1); return;
             case KB_RAWKEY_HOME: { int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateEditor();} return; }
@@ -562,9 +572,9 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
     int targetLine=editorScrollLine+visibleLine;
     int pos=0,line=0;
     while(pos<editorLength && line<targetLine)
-        if(editorBuffer[pos++]=='\\n') ++line;
+        if(editorBuffer[pos++]=='\n') ++line;
     int end=pos;
-    while(end<editorLength && editorBuffer[end]!='\\n') ++end;
+    while(end<editorLength && editorBuffer[end]!='\n') ++end;
 
     char num[8];
     sprintf(num,"%d",targetLine+1);
@@ -739,13 +749,16 @@ static void draw_base_interface(void)
         label(fb,pitch,w,h,mono,"TAB                Insert four spaces",px+28*s,py+214*s,10*s,fg);
         label(fb,pitch,w,h,mono,"HOME / END         Line start / end",px+28*s,py+236*s,10*s,fg);
         label(fb,pitch,w,h,mono,"PAGE UP / DOWN     Move by ten lines",px+28*s,py+258*s,10*s,fg);
-        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+292*s,12*s,aqua);
-        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+318*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+340*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+362*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+384*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+406*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+428*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CTRL+A             Select all code",px+28*s,py+280*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"BACKSPACE / DEL    Delete selected code",px+28*s,py+302*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CTRL+Z             Undo last edit",px+28*s,py+324*s,10*s,fg);
+        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+352*s,12*s,aqua);
+        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+376*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+398*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+420*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+442*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+464*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+486*s,10*s,fg);
         fillRect(fb,pitch,w,h,px+pw-112*s,py+ph-48*s,94*s,34*s,rgb(24,70,66));
         label(fb,pitch,w,h,strong,"CLOSE",px+pw-88*s,py+ph-40*s,12*s,aqua);
     }
