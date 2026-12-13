@@ -869,14 +869,45 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
             fillRect(fb,pitch,w,h,sx,yy+scale,sw,lineH-2*scale,rgb(47,91,112));
         }
     }
-    /* Tokenize only this dirty line; no heap work or whole-buffer scan. */
+    /* Recover block-comment state at this line without allocating memory. */
+    int inBlockComment=0, scan=0;
+    while(scan<pos) {
+        char c=editorBuffer[scan];
+        if(inBlockComment) {
+            if(c=='*' && scan+1<pos && editorBuffer[scan+1]=='/') { inBlockComment=0; scan+=2; }
+            else ++scan;
+        } else if(c=='/' && scan+1<pos && editorBuffer[scan+1]=='/') {
+            while(scan<pos && editorBuffer[scan]!='\n') ++scan;
+        } else if(c=='/' && scan+1<pos && editorBuffer[scan+1]=='*') {
+            inBlockComment=1; scan+=2;
+        } else if(c=='"' || c=='\'') {
+            char quote=c; ++scan;
+            while(scan<pos) {
+                if(editorBuffer[scan]=='\\' && scan+1<pos) { scan+=2; continue; }
+                if(editorBuffer[scan++]==quote) break;
+            }
+        } else ++scan;
+    }
+    /* Tokenize only this dirty line. */
     int i=0;
     while(i<count) {
         int start=i, finish=i+1;
         u32 tokenColor=fg;
         char ch=lineText[i];
-        if(ch=='/' && i+1<count && lineText[i+1]=='/') {
+        if(inBlockComment) {
+            tokenColor=rgb(112,132,145);
+            while(finish<count) {
+                if(lineText[finish-1]=='*' && lineText[finish]=='/') { ++finish; inBlockComment=0; break; }
+                ++finish;
+            }
+        } else if(ch=='/' && i+1<count && lineText[i+1]=='/') {
             tokenColor=rgb(112,132,145); finish=count;
+        } else if(ch=='/' && i+1<count && lineText[i+1]=='*') {
+            tokenColor=rgb(112,132,145); finish=i+2; inBlockComment=1;
+            while(finish<count) {
+                if(lineText[finish-1]=='*' && lineText[finish]=='/') { ++finish; inBlockComment=0; break; }
+                ++finish;
+            }
         } else if(ch=='"' || ch=='\'') {
             char quote=ch; tokenColor=rgb(214,166,112); finish=i+1;
             while(finish<count) {
