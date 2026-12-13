@@ -62,6 +62,32 @@ jobs:
           test -s "$PS3DEV/bin/ICON0.PNG"
           test -s "$PS3DEV/bin/sfo.xml"
 
+      - name: Inspect optional graphics libraries
+        shell: bash
+        run: |
+          set -u
+          echo "PS3DEV: $PS3DEV"
+          for base in "$PS3DEV/portlibs/ppu" "$PS3DEV/ppu"; do
+            if [ -d "$base" ]; then
+              echo "--- Searching $base ---"
+              find "$base" -type f \\
+                \\( -name ft2build.h -o -name ftheader.h -o -name freetype.h \\
+                   -o -name libfreetype.a -o -name png.h -o -name libpng.a \\
+                   -o -name 'libpng*.a' -o -name zlib.h -o -name libz.a \\
+                   -o -name 'libz*.a' \\) -print | sort
+            fi
+          done
+          echo "--- Header/library availability summary ---"
+          for item in \\
+            "$PS3DEV/portlibs/ppu/include/freetype2/ft2build.h" \\
+            "$PS3DEV/portlibs/ppu/lib/libfreetype.a" \\
+            "$PS3DEV/portlibs/ppu/include/png.h" \\
+            "$PS3DEV/portlibs/ppu/lib/libpng.a" \\
+            "$PS3DEV/portlibs/ppu/include/zlib.h" \\
+            "$PS3DEV/portlibs/ppu/lib/libz.a"; do
+            if [ -f "$item" ]; then echo "FOUND  $item"; else echo "MISSING $item"; fi
+          done
+
       - name: Compile ELF and SELF
         run: |
           set -euo pipefail
