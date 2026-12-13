@@ -42,8 +42,8 @@ int main(int argc, const char *argv[])
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysutil_exit_callback, NULL);
     ui_init();
     padInfo padinfo; padData paddata;
-    MouseInfo mouseInfo; KbInfo kbInfo;
-    MouseData mouseData; KbData kbData;
+    mouseInfo mouseInfo; KbInfo kbInfo;
+    mouseData mouseData; KbData kbData;
     while (running) {
         sysUtilCheckCallback();
         ioPadGetInfo(&padinfo);
