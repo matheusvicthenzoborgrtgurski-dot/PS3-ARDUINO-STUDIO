@@ -100,7 +100,7 @@ int main(int argc, const char *argv[])
         int keyboardConnectedNow = (keyboardPort >= 0);
         if (keyboardConnectedNow && ioKbRead((u32)keyboardPort, &kbData) == 0) {
             /* Modifier state must be refreshed even on frames with no key events. */
-            ui_set_modifiers(kbData.mkey.l_ctrl || kbData.mkey.r_ctrl);
+            ui_set_modifiers(kbData.mkey._KbMkeyU._KbMkeyS.l_ctrl || kbData.mkey._KbMkeyU._KbMkeyS.r_ctrl);
             for (int k=0; k<kbData.nb_keycode; ++k) {
                 u16 key = kbData.keycode[k];
                 int raw = (key & KB_RAWDAT) != 0;
