@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <ppu-types.h>
 #include <ft2build.h>
+#include <io/kb.h>
 #include FT_FREETYPE_H
 
 #include "rsxutil.h"
@@ -35,6 +36,12 @@ static int settingsOpen = 0;
 
 static unsigned int dirtyFramebuffers = 3;
 static void invalidateDisplay(void) { dirtyFramebuffers = 3; }
+
+void ui_handle_key(int code, int raw)
+{
+    handleEditorKey(code,raw);
+    editorEnsureCursorVisible();
+}
 
 void ui_set_keyboard(int connected, int keyCode)
 {
@@ -215,6 +222,9 @@ static void release_fonts(void)
 
 int ui_init(void)
 {
+    editorLength=(int)strlen(editorBuffer);
+    editorCursor=0;
+    editorScrollLine=0;
     release_fonts();
     loadDisplayConfig();
     if (FT_Init_FreeType(&ft) != 0) return 0;
@@ -362,6 +372,123 @@ static void label(u32 *fb, int pitch, int w, int h, FT_Face face,
     drawText(fb, pitch, w, h, face, s, x, y + size, size, color);
 }
 
+
+/* Initial editor engine: fixed-size buffer to avoid frame-time allocations. */
+static char editorBuffer[4096] =
+    "// PS3 Arduino Studio\n\nvoid setup() {\n"
+    "  Serial.begin(9600);\n"
+    "  pinMode(LED_BUILTIN, OUTPUT);\n"
+    "}\n\nvoid loop() {\n"
+    "  digitalWrite(LED_BUILTIN, HIGH);\n"
+    "  delay(500);\n"
+    "  digitalWrite(LED_BUILTIN, LOW);\n"
+    "  delay(500);\n"
+    "}\n";
+static int editorLength = 0;
+static int editorCursor = 0;
+static int editorScrollLine = 0;
+
+static int editorLineOf(int pos)
+{
+    int line=0;
+    if(pos<0) pos=0;
+    if(pos>editorLength) pos=editorLength;
+    for(int i=0;i<pos;++i) if(editorBuffer[i]=='\n') ++line;
+    return line;
+}
+static int editorLineStart(int pos)
+{
+    if(pos<0) pos=0;
+    if(pos>editorLength) pos=editorLength;
+    while(pos>0 && editorBuffer[pos-1]!='\n') --pos;
+    return pos;
+}
+static int editorLineEnd(int pos)
+{
+    if(pos<0) pos=0;
+    if(pos>editorLength) pos=editorLength;
+    while(pos<editorLength && editorBuffer[pos]!='\n') ++pos;
+    return pos;
+}
+static void editorInsert(char ch)
+{
+    if(editorLength >= (int)sizeof(editorBuffer)-1) return;
+    memmove(editorBuffer+editorCursor+1,editorBuffer+editorCursor,
+            (size_t)(editorLength-editorCursor+1));
+    editorBuffer[editorCursor++]=ch;
+    ++editorLength;
+    invalidateDisplay();
+}
+static void editorBackspace(void)
+{
+    if(editorCursor<=0) return;
+    memmove(editorBuffer+editorCursor-1,editorBuffer+editorCursor,
+            (size_t)(editorLength-editorCursor+1));
+    --editorCursor;
+    --editorLength;
+    invalidateDisplay();
+}
+static void editorDelete(void)
+{
+    if(editorCursor>=editorLength) return;
+    memmove(editorBuffer+editorCursor,editorBuffer+editorCursor+1,
+            (size_t)(editorLength-editorCursor));
+    --editorLength;
+    invalidateDisplay();
+}
+static void editorMoveVertical(int direction)
+{
+    int start=editorLineStart(editorCursor);
+    int column=editorCursor-start;
+    if(direction<0) {
+        if(start==0) return;
+        int prevEnd=start-1;
+        int prevStart=editorLineStart(prevEnd);
+        int prevLen=prevEnd-prevStart;
+        editorCursor=prevStart+(column<prevLen?column:prevLen);
+    } else {
+        int end=editorLineEnd(editorCursor);
+        if(end>=editorLength) return;
+        int nextStart=end+1;
+        int nextEnd=editorLineEnd(nextStart);
+        int nextLen=nextEnd-nextStart;
+        editorCursor=nextStart+(column<nextLen?column:nextLen);
+    }
+    invalidateDisplay();
+}
+static void editorEnsureCursorVisible(void)
+{
+    int line=editorLineOf(editorCursor);
+    if(line<editorScrollLine) editorScrollLine=line;
+    if(line>=editorScrollLine+15) editorScrollLine=line-14;
+    if(editorScrollLine<0) editorScrollLine=0;
+}
+static void handleEditorKey(int code,int raw)
+{
+    if(settingsOpen || calibrationOpen) return;
+    if(raw) {
+        switch(code) {
+            case KB_RAWKEY_LEFT_ARROW: if(editorCursor>0) { --editorCursor; invalidateDisplay(); } return;
+            case KB_RAWKEY_RIGHT_ARROW: if(editorCursor<editorLength) { ++editorCursor; invalidateDisplay(); } return;
+            case KB_RAWKEY_UP_ARROW: editorMoveVertical(-1); return;
+            case KB_RAWKEY_DOWN_ARROW: editorMoveVertical(1); return;
+            case KB_RAWKEY_HOME: { int p=editorLineStart(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateDisplay();} return; }
+            case KB_RAWKEY_END: { int p=editorLineEnd(editorCursor); if(p!=editorCursor){editorCursor=p;invalidateDisplay();} return; }
+            case KB_RAWKEY_PAGE_UP: for(int i=0;i<10;++i) editorMoveVertical(-1); return;
+            case KB_RAWKEY_PAGE_DOWN: for(int i=0;i<10;++i) editorMoveVertical(1); return;
+            case KB_RAWKEY_BS: editorBackspace(); return;
+            case KB_RAWKEY_DELETE: editorDelete(); return;
+            case KB_RAWKEY_ENTER: editorInsert('\n'); return;
+            case KB_RAWKEY_TAB: editorInsert(' '); editorInsert(' '); editorInsert(' '); editorInsert(' '); return;
+            default: return;
+        }
+    }
+    if(code=='\r' || code=='\n') { editorInsert('\n'); return; }
+    if(code=='\b' || code==127) { editorBackspace(); return; }
+    if(code=='\t') { editorInsert(' '); editorInsert(' '); editorInsert(' '); editorInsert(' '); return; }
+    if(code>=32 && code<=126) editorInsert((char)code);
+}
+
 static void draw_base_interface(void)
 {
     if (!color_buffer[curr_fb] || !display_width || !display_height) return;
@@ -449,27 +576,35 @@ static void draw_base_interface(void)
     const int codeTop=workTop+52*s, lineH=24*s, numberX=editorX+18*s;
     const int codeX=editorX+68*s, fs=14*s;
     const u32 numberColor=rgb(91,101,117), comment=rgb(116,133,126);
-    const char *code[]={
-        "// PS3 Arduino Studio","","void setup() {","  Serial.begin(9600);",
-        "  pinMode(LED_BUILTIN, OUTPUT);","}","","void loop() {",
-        "  digitalWrite(LED_BUILTIN, HIGH);","  delay(500);",
-        "  digitalWrite(LED_BUILTIN, LOW);","  delay(500);","}"
-    };
-    for(int i=0;i<13;++i) {
-        int yy=codeTop+i*lineH;
+    editorEnsureCursorVisible();
+    int pos=0, lineIndex=0;
+    while(pos<editorLength && lineIndex<editorScrollLine)
+        if(editorBuffer[pos++]=='\n') ++lineIndex;
+    int visibleLine=0;
+    const int cursorLine=editorLineOf(editorCursor);
+    const int cursorColumn=editorCursor-editorLineStart(editorCursor);
+    while(visibleLine<18) {
+        int yy=codeTop+visibleLine*lineH;
         if(yy+lineH>=consoleY) break;
-        char num[4]; int n=i+1, p=0;
-        if(n>=10) num[p++]=(char)('0'+n/10);
-        num[p++]=(char)('0'+n%10); num[p]=0;
+        int end=pos;
+        while(end<editorLength && editorBuffer[end]!='\n') ++end;
+        char num[8];
+        sprintf(num,"%d",editorScrollLine+visibleLine+1);
         label(fb,pitch,w,h,mono,num,numberX,yy,fs-1,numberColor);
-        u32 c=fg;
-        if(i==0) c=comment;
-        else if(i==2||i==5||i==7||i==12) c=purple;
-        else if(i==3||i==4||i==8||i==9||i==10||i==11)
-            c=(i==9||i==11)?orange:aqua;
-        label(fb,pitch,w,h,mono,code[i],codeX,yy,fs,c);
+        char lineText[192];
+        int count=end-pos;
+        if(count>180) count=180;
+        if(count>0) memcpy(lineText,editorBuffer+pos,(size_t)count);
+        lineText[count]=0;
+        label(fb,pitch,w,h,mono,lineText,codeX,yy,fs,fg);
+        if(cursorLine==editorScrollLine+visibleLine) {
+            int cx=codeX+cursorColumn*9*s;
+            fillRect(fb,pitch,w,h,cx,yy+2*s,2*s,lineH-4*s,aqua);
+        }
+        pos=(end<editorLength)?end+1:end;
+        ++visibleLine;
+        if(end>=editorLength) break;
     }
-    fillRect(fb,pitch,w,h,codeX+5*s,codeTop+2*lineH,2*s,lineH,aqua);
 
     /* Console */
     fillRect(fb,pitch,w,h,editorX,consoleY,w-editorX,consoleH,rgb(17,21,28));
