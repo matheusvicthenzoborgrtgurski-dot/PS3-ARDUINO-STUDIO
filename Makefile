@@ -21,7 +21,7 @@ CONTENTID := UP0001-$(APPID)_00-0000000000000000
 
 CFLAGS    = -Wall -Wextra -mcpu=cell $(MACHDEP) $(INCLUDE) -I$(PS3DEV)/portlibs/ppu/include
 CXXFLAGS  = $(CFLAGS)
-CXXFLAGS += -I$(PS3DEV)/portlibs/ppu/include
+CXXFLAGS += -I$(PS3DEV)/portlibs/ppu/include -I$(PS3DEV)/portlibs/ppu/include/freetype2
 LDFLAGS   = $(MACHDEP) -Wl,-Map,$(notdir $@).map
 
 LIBS      := -L$(PS3DEV)/portlibs/ppu/lib -lfreetype -lrsx -lgcm_sys -lio -lsysutil -lrt -llv2 -lm
