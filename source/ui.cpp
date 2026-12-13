@@ -97,7 +97,6 @@ void ui_set_mouse(int x, int y, int visible, int buttons)
     if (hoverNow != settingsHover) { settingsHover = hoverNow; invalidateDisplay(); }
     if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
         const int workTop = 90*s;
-        const int workTop = 90*s;
         if (settingsOpen) {
             const int pw = 560*s, ph = 430*s;
             const int px = (w-pw)/2, py = (h-ph)/2;
