@@ -34,9 +34,14 @@ int main(int argc, const char *argv[])
     const int mouseReady = (ioMouseInit(1) == 0);
     const int keyboardReady = (ioKbInit(1) == 0);
     if (keyboardReady) {
-        ioKbSetReadMode(0, KB_RMODE_INPUTCHAR);
-        ioKbSetCodeType(0, KB_CODETYPE_ASCII);
+        /* Match PS3 AI: configure and clear every supported keyboard port. */
+        for (u32 port = 0; port < MAX_KB_PORT_NUM; ++port) {
+            ioKbSetReadMode(port, KB_RMODE_INPUTCHAR);
+            ioKbSetCodeType(port, KB_CODETYPE_ASCII);
+            ioKbClearBuf(port);
+        }
     }
+    if (mouseReady) ioMouseClearBuf(0);
     int mouseX = (int)display_width / 2, mouseY = (int)display_height / 2;
     atexit(program_exit_callback);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysutil_exit_callback, NULL);
@@ -71,19 +76,34 @@ int main(int argc, const char *argv[])
         sysUtilCheckCallback();
         ioPadGetInfo(&padinfo);
         int mouseConnected = (mousePort >= 0);
-        if (mouseConnected && ioMouseGetData((u32)mousePort, &mouseData) == 0 && mouseData.update) {
-            /* Higher pointer sensitivity; relative movement remains frame-independent. */
-            mouseX += (int)mouseData.x_axis * 4;
-            mouseY += (int)mouseData.y_axis * 4;
-            if (mouseX < 0) mouseX = 0;
-            if (mouseY < 0) mouseY = 0;
-            if (mouseX > (int)display_width - 14) mouseX = (int)display_width - 14;
-            if (mouseY > (int)display_height - 24) mouseY = (int)display_height - 24;
+        if (mouseConnected) {
+            /* Consume buffered mouse events like PS3 AI to avoid dropped movement. */
+            mouseDataList list;
+            if (ioMouseGetDataList((u32)mousePort, &list) == 0) {
+                u32 count = list.count;
+                if (count > MOUSE_MAX_DATA_LIST) count = MOUSE_MAX_DATA_LIST;
+                for (u32 m = 0; m < count; ++m) {
+                    mouseData *event = &list.list[m];
+                    if (!event->update) continue;
+                    mouseX += (int)event->x_axis * 3;
+                    mouseY += (int)event->y_axis * 3;
+                }
+                if (mouseX < 0) mouseX = 0;
+                if (mouseY < 0) mouseY = 0;
+                if (mouseX > (int)display_width - 14) mouseX = (int)display_width - 14;
+                if (mouseY > (int)display_height - 24) mouseY = (int)display_height - 24;
+            }
         }
         int keyboardConnectedNow = (keyboardPort >= 0);
         if (keyboardConnectedNow && ioKbRead((u32)keyboardPort, &kbData) == 0) {
-            for (int k=0; k<kbData.nb_keycode; ++k)
-                ui_set_keyboard(1, (int)kbData.keycode[k]);
+            for (int k=0; k<kbData.nb_keycode; ++k) {
+                u16 key = kbData.keycode[k];
+                if ((key & KB_RAWDAT) && ((key & ~KB_RAWDAT) == KB_RAWKEY_ESC)) {
+                    running = 0;
+                    break;
+                }
+                ui_set_keyboard(1, (int)key);
+            }
         }
         ui_set_keyboard(keyboardConnectedNow, 0);
         ui_set_mouse(mouseX, mouseY, mouseConnected);
@@ -100,6 +120,8 @@ int main(int argc, const char *argv[])
         setRenderTarget(curr_fb);
         ui_draw();
         flip();
+        /* Keep the input/render loop from monopolizing the PPU. */
+        usleep(8000);
     }
     ui_shutdown();
     if (keyboardReady) ioKbEnd();
