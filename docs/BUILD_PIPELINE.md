@@ -65,3 +65,20 @@ Antes de escrever o workflow, obteremos um exemplo mínimo oficial compatível c
 - dependências necessárias para o exemplo escolhido.
 
 Somente depois disso o workflow do Arduino Studio será criado. Isso evita gerar um PKG que compila parcialmente ou abre com tela preta.
+
+
+## Bootstrap inicial (13/12/2026)
+
+Foi adicionado um primeiro esqueleto nativo:
+- `Makefile` baseado na estrutura do exemplo oficial PSL1GHT `samples/graphics/blitting`;
+- inicialização RSX baseada no `rsxutil.cpp` do mesmo exemplo;
+- loop principal com callback de saída do sistema e leitura básica do controle;
+- tela de teste em cor escura, sem assets nem dependências gráficas opcionais;
+- metadados iniciais do pacote: título `PS3 Arduino Studio`, APPID `ARDUINO1`.
+
+Esta etapa é somente um teste de inicialização e apresentação de quadro. Ainda não contém a interface IDE, editor, teclado USB, mouse, compilador Arduino ou upload de placas.
+
+**Estado de validação:** arquivos adicionados ao repositório, mas ainda não compilados em um ambiente PS3DEV e não testados no console. Não considerar o PKG disponível até que o workflow compile e o teste físico confirme abertura/saída corretas.
+
+A origem técnica do esqueleto está no exemplo público oficial:
+https://github.com/ps3dev/PSL1GHT/tree/master/samples/graphics/blitting
