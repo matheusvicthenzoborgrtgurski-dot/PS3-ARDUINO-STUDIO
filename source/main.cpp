@@ -105,6 +105,9 @@ int main(int argc, const char *argv[])
                 ui_set_keyboard(1, (int)key);
             }
         }
+        /* Stop before starting another render/flip when ESC was pressed. */
+        if (!running) break;
+
         ui_set_keyboard(keyboardConnectedNow, 0);
         ui_set_mouse(mouseX, mouseY, mouseConnected);
         for (int i = 0; i < MAX_PADS; ++i) {
@@ -117,6 +120,8 @@ int main(int argc, const char *argv[])
                 if (paddata.BTN_CROSS) running = 0;
             }
         }
+        if (!running) break;
+
         setRenderTarget(curr_fb);
         ui_draw();
         flip();
