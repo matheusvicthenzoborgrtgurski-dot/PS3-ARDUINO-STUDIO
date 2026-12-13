@@ -86,6 +86,7 @@ static char editorBuffer[4096] =
 static int editorLength = 0;
 static int editorCursor = 0;
 static int editorSelectionStart = -1, editorSelectionEnd = -1;
+static void editorClearSelection(void);
 #define EDITOR_HISTORY_LIMIT 12
 struct EditorSnapshot { char text[4096]; int length; int cursor; };
 static EditorSnapshot editorUndoHistory[EDITOR_HISTORY_LIMIT];
@@ -741,7 +742,56 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
             fillRect(fb,pitch,w,h,sx,yy+scale,sw,lineH-2*scale,rgb(47,91,112));
         }
     }
-    label(fb,pitch,w,h,mono,lineText,codeX,yy,fs,fg);
+    /* Tokenize only this dirty line; no heap work or whole-buffer scan. */
+    int i=0;
+    while(i<count) {
+        int start=i, finish=i+1;
+        u32 tokenColor=fg;
+        char ch=lineText[i];
+        if(ch=='/' && i+1<count && lineText[i+1]=='/') {
+            tokenColor=rgb(112,132,145); finish=count;
+        } else if(ch=='"' || ch=='\\'') {
+            char quote=ch; tokenColor=rgb(214,166,112); finish=i+1;
+            while(finish<count) {
+                if(lineText[finish]=='\\\\' && finish+1<count) { finish+=2; continue; }
+                if(lineText[finish++]==quote) break;
+            }
+        } else if(ch>='0' && ch<='9') {
+            tokenColor=rgb(181,156,230);
+            while(finish<count && ((lineText[finish]>='0'&&lineText[finish]<='9') ||
+                  lineText[finish]=='.' || lineText[finish]=='x' ||
+                  (lineText[finish]>='a'&&lineText[finish]<='f') ||
+                  (lineText[finish]>='A'&&lineText[finish]<='F'))) ++finish;
+        } else if((ch>='A'&&ch<='Z') || (ch>='a'&&ch<='z') || ch=='_') {
+            while(finish<count && ((lineText[finish]>='A'&&lineText[finish]<='Z') ||
+                  (lineText[finish]>='a'&&lineText[finish]<='z') ||
+                  (lineText[finish]>='0'&&lineText[finish]<='9') || lineText[finish]=='_')) ++finish;
+            int n=finish-start;
+            if((n==4 && !strncmp(lineText+start,"void",4)) ||
+               (n==3 && !strncmp(lineText+start,"int",3)) ||
+               (n==5 && !strncmp(lineText+start,"float",5)) ||
+               (n==4 && !strncmp(lineText+start,"bool",4)) ||
+               (n==2 && !strncmp(lineText+start,"if",2)) ||
+               (n==4 && !strncmp(lineText+start,"else",4)) ||
+               (n==3 && !strncmp(lineText+start,"for",3)) ||
+               (n==5 && !strncmp(lineText+start,"while",5)) ||
+               (n==6 && !strncmp(lineText+start,"return",6)) ||
+               (n==5 && !strncmp(lineText+start,"const",5)))
+                tokenColor=rgb(100,184,231);
+            else if((n==7 && !strncmp(lineText+start,"pinMode",7)) ||
+                    (n==12 && !strncmp(lineText+start,"digitalWrite",12)) ||
+                    (n==5 && !strncmp(lineText+start,"delay",5)) ||
+                    (n==5 && !strncmp(lineText+start,"setup",5)) ||
+                    (n==4 && !strncmp(lineText+start,"loop",4)) ||
+                    (n==6 && !strncmp(lineText+start,"Serial",6)))
+                tokenColor=rgb(105,210,177);
+        }
+        char token[192];
+        int n=finish-start; if(n>190) n=190;
+        memcpy(token,lineText+start,(size_t)n); token[n]=0;
+        label(fb,pitch,w,h,mono,token,codeX+start*9*scale,yy,fs,tokenColor);
+        i=finish;
+    }
     if(editorLineOf(editorCursor)==targetLine) {
         int column=editorCursor-editorLineStart(editorCursor);
         int cx=codeX+column*9*scale;
