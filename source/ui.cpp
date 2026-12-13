@@ -299,7 +299,8 @@ static int editorPositionAtMouse(int logicalX,int logicalY)
         if(editorBuffer[pos++]=='\n') ++line;
     int end=pos;
     while(end<editorLength && editorBuffer[end]!='\n') ++end;
-    int column=(logicalX-codeX)/(9*scale);
+    int charW=(editorFontSize*9+7)/14; if(charW<6) charW=6;
+    int column=(logicalX-codeX)/(charW*scale);
     if(column<0) column=0;
     if(column>end-pos) column=end-pos;
     return pos+column;
@@ -319,7 +320,7 @@ static void editorInvalidateVisibleRange(int a,int b)
 
 static void editorHandleMouse(int logicalX,int logicalY,int buttons)
 {
-    if(settingsOpen || calibrationOpen) { editorMouseDragActive=0; return; }
+    if(settingsOpen || calibrationOpen || editorDialogMode) { editorMouseDragActive=0; return; }
     const int h=(int)display_height, scale=h>=1000?2:1;
     const int codeTop=142*scale;
     const int codeX=340*scale;
@@ -526,7 +527,7 @@ void ui_set_mouse(int x, int y, int visible, int buttons)
     if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
         const int workTop = 90*s;
         if (settingsOpen) {
-            const int pw = 560*s, ph = 584*s;
+            const int pw = 560*s, ph = 680*s;
             const int px = (w-pw)/2, py = (h-ph)/2;
             if (lx >= px+pw-112*s && lx <= px+pw-18*s &&
                 ly >= py+ph-48*s && ly <= py+ph-12*s) {
@@ -807,6 +808,7 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
     const int editorX=railW+explorerW, editorW=w-editorX;
     const int codeTop=workTop+52*scale, lineH=24*scale;
     const int numberX=editorX+18*scale, codeX=editorX+68*scale, fs=editorFontSize*scale;
+    int charW=(editorFontSize*9+7)/14; if(charW<6) charW=6;
     const u32 bg=rgb(14,17,23), fg=rgb(224,231,239);
     const u32 numberColor=rgb(91,101,117);
     FT_Face mono=monoFace?monoFace:regularFace;
@@ -833,8 +835,8 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
         int selA=editorSelectionStart>pos?editorSelectionStart:pos;
         int selB=editorSelectionEnd<end?editorSelectionEnd:end;
         if(selB>selA) {
-            int sx=codeX+(selA-pos)*9*scale;
-            int sw=(selB-selA)*9*scale;
+            int sx=codeX+(selA-pos)*charW*scale;
+            int sw=(selB-selA)*charW*scale;
             fillRect(fb,pitch,w,h,sx,yy+scale,sw,lineH-2*scale,rgb(47,91,112));
         }
     }
@@ -885,12 +887,12 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
         char token[192];
         int n=finish-start; if(n>190) n=190;
         memcpy(token,lineText+start,(size_t)n); token[n]=0;
-        label(fb,pitch,w,h,mono,token,codeX+start*9*scale,yy,fs,tokenColor);
+        label(fb,pitch,w,h,mono,token,codeX+start*charW*scale,yy,fs,tokenColor);
         i=finish;
     }
     if(editorLineOf(editorCursor)==targetLine) {
         int column=editorCursor-editorLineStart(editorCursor);
-        int cx=codeX+column*9*scale;
+        int cx=codeX+column*charW*scale;
         fillRect(fb,pitch,w,h,cx,yy+2*scale,2*scale,lineH-4*scale,rgb(48,218,190));
     }
 }
@@ -1050,7 +1052,7 @@ static void draw_base_interface(void)
     }
 
     if(settingsOpen) {
-        const int pw=560*s, ph=584*s, px=(w-pw)/2, py=(h-ph)/2;
+        const int pw=560*s, ph=680*s, px=(w-pw)/2, py=(h-ph)/2;
         fillRect(fb,pitch,w,h,px,py,pw,ph,rgb(25,31,41));
         fillRect(fb,pitch,w,h,px,py,pw,3*s,aqua);
         label(fb,pitch,w,h,strong,"SETTINGS  /  KEYBOARD & CONTROLS",px+24*s,py+18*s,16*s,fg);
@@ -1069,13 +1071,17 @@ static void draw_base_interface(void)
         label(fb,pitch,w,h,mono,"CTRL+Z             Undo last edit",px+28*s,py+324*s,10*s,fg);
         label(fb,pitch,w,h,mono,"CTRL+Y             Redo last edit",px+28*s,py+346*s,10*s,fg);
         label(fb,pitch,w,h,mono,"MOUSE CLICK + DRAG Select code",px+28*s,py+368*s,10*s,fg);
-        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+392*s,12*s,aqua);
-        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+416*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+438*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+460*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+482*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+504*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+526*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CTRL+F             Find next text",px+28*s,py+390*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CTRL+H             Find and replace all",px+28*s,py+412*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CTRL+G             Go to line",px+28*s,py+434*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CTRL +/-           Change editor font size",px+28*s,py+456*s,10*s,fg);
+        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+480*s,12*s,aqua);
+        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+504*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+526*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+548*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+570*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+592*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+614*s,10*s,fg);
         fillRect(fb,pitch,w,h,px+pw-112*s,py+ph-48*s,94*s,34*s,rgb(24,70,66));
         label(fb,pitch,w,h,strong,"CLOSE",px+pw-88*s,py+ph-40*s,12*s,aqua);
     }
