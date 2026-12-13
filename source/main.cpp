@@ -41,10 +41,9 @@ static int abnt2Translate(u16 key,const KbData *data)
     int cp=0;
     if(key>=0x04 && key<=0x1D) cp=ioKbCnvRawCode(KB_MAPPING_101,data->mkey,data->led,key);
     else if(key>=0x1E && key<=0x27) {
-        static const int normal[]={ '1','2','3','4','5','6','7','8','9','0' };
-        static const int shifted[]={ '!','@','#',0x24,'% ',0x00A8,'&','*','(',')' };
+        static const int normal[]={49,50,51,52,53,54,55,56,57,48};
+        static const int shifted[]={33,64,35,36,37,0x00A8,38,42,40,41};
         cp=shift?shifted[key-0x1E]:normal[key-0x1E];
-        if(cp=='% ') cp='%';
     } else {
         switch(key) {
             case 0x2D: cp=shift?'_':'-'; break;
