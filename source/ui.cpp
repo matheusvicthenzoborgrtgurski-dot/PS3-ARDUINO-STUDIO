@@ -374,12 +374,12 @@ static void handleEditorKey(int code,int raw)
             case KB_RAWKEY_PAGE_DOWN: for(int i=0;i<10;++i) editorMoveVertical(1); return;
             case KB_RAWKEY_BS: editorBackspace(); return;
             case KB_RAWKEY_DELETE: editorDelete(); return;
-            case KB_RAWKEY_ENTER: editorInsert('\n'); return;
+            case KB_RAWKEY_ENTER: editorInsertNewline(); return;
             case KB_RAWKEY_TAB: editorInsert(' '); editorInsert(' '); editorInsert(' '); editorInsert(' '); return;
             default: return;
         }
     }
-    if(code=='\r' || code=='\n') { editorInsert('\n'); return; }
+    if(code=='\r' || code=='\n') { editorInsertNewline(); return; }
     if(code=='\b' || code==127) { editorBackspace(); return; }
     if(code=='\t') { editorInsert(' '); editorInsert(' '); editorInsert(' '); editorInsert(' '); return; }
     if(code>=32 && code<=126) editorInsert((char)code);
@@ -750,10 +750,10 @@ static void draw_editor_line(u32 *fb,int pitch,int w,int h,int visibleLine)
         char ch=lineText[i];
         if(ch=='/' && i+1<count && lineText[i+1]=='/') {
             tokenColor=rgb(112,132,145); finish=count;
-        } else if(ch=='"' || ch=='\\'') {
+        } else if(ch=='"' || ch=='\'') {
             char quote=ch; tokenColor=rgb(214,166,112); finish=i+1;
             while(finish<count) {
-                if(lineText[finish]=='\\\\' && finish+1<count) { finish+=2; continue; }
+                if(lineText[finish]=='\\' && finish+1<count) { finish+=2; continue; }
                 if(lineText[finish++]==quote) break;
             }
         } else if(ch>='0' && ch<='9') {
