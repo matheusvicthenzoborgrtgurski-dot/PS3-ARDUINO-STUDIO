@@ -44,36 +44,46 @@ int main(int argc, const char *argv[])
     padInfo padinfo; padData paddata;
     mouseInfo mouseInfo; KbInfo kbInfo;
     mouseData mouseData; KbData kbData;
+    int mousePort = -1, keyboardPort = -1;
+    unsigned int deviceScanFrame = 0;
     while (running) {
-        sysUtilCheckCallback();
-        ioPadGetInfo(&padinfo);
-        int mouseConnected = 0;
-        if (mouseReady && ioMouseGetInfo(&mouseInfo) == 0) {
-            for (int port=0; port<MAX_MICE; ++port) {
-                if (mouseInfo.status[port] != 1 && mouseInfo.status[port] != 5) continue;
-                mouseConnected = 1;
-                if (ioMouseGetData((u32)port, &mouseData) == 0 && mouseData.update) {
-                    mouseX += (int)mouseData.x_axis * 2;
-                    mouseY += (int)mouseData.y_axis * 2;
-                    if (mouseX < 0) mouseX = 0;
-                    if (mouseY < 0) mouseY = 0;
-                    if (mouseX > (int)display_width - 14) mouseX = (int)display_width - 14;
-                    if (mouseY > (int)display_height - 24) mouseY = (int)display_height - 24;
+        /* USB topology is stable; avoid querying all device slots every frame. */
+        if ((deviceScanFrame++ % 30) == 0) {
+            mousePort = -1;
+            keyboardPort = -1;
+            if (mouseReady && ioMouseGetInfo(&mouseInfo) == 0) {
+                for (int port=0; port<MAX_MICE; ++port) {
+                    if (mouseInfo.status[port] == 1 || mouseInfo.status[port] == 5) {
+                        mousePort = port;
+                        break;
+                    }
                 }
-                break;
+            }
+            if (keyboardReady && ioKbGetInfo(&kbInfo) == 0) {
+                for (int port=0; port<MAX_KEYBOARDS; ++port) {
+                    if (kbInfo.status[port] == 1) {
+                        keyboardPort = port;
+                        break;
+                    }
+                }
             }
         }
-        int keyboardConnectedNow = 0;
-        if (keyboardReady && ioKbGetInfo(&kbInfo) == 0) {
-            for (int port=0; port<MAX_KEYBOARDS; ++port) {
-                if (kbInfo.status[port] != 1) continue;
-                keyboardConnectedNow = 1;
-                if (ioKbRead((u32)port, &kbData) == 0) {
-                    for (int k=0; k<kbData.nb_keycode; ++k)
-                        ui_set_keyboard(1, (int)kbData.keycode[k]);
-                }
-                break;
-            }
+        sysUtilCheckCallback();
+        ioPadGetInfo(&padinfo);
+        int mouseConnected = (mousePort >= 0);
+        if (mouseConnected && ioMouseGetData((u32)mousePort, &mouseData) == 0 && mouseData.update) {
+            /* Higher pointer sensitivity; relative movement remains frame-independent. */
+            mouseX += (int)mouseData.x_axis * 4;
+            mouseY += (int)mouseData.y_axis * 4;
+            if (mouseX < 0) mouseX = 0;
+            if (mouseY < 0) mouseY = 0;
+            if (mouseX > (int)display_width - 14) mouseX = (int)display_width - 14;
+            if (mouseY > (int)display_height - 24) mouseY = (int)display_height - 24;
+        }
+        int keyboardConnectedNow = (keyboardPort >= 0);
+        if (keyboardConnectedNow && ioKbRead((u32)keyboardPort, &kbData) == 0) {
+            for (int k=0; k<kbData.nb_keycode; ++k)
+                ui_set_keyboard(1, (int)kbData.keycode[k]);
         }
         ui_set_keyboard(keyboardConnectedNow, 0);
         ui_set_mouse(mouseX, mouseY, mouseConnected);
