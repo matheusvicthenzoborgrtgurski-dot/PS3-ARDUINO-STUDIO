@@ -56,6 +56,76 @@ static int scaledCoord(int v, int center, float scale) { return center + (int)((
 
 static u32 rgb(u32 r, u32 g, u32 b) { return (r << 16) | (g << 8) | b; }
 
+// Runtime icon assets are converted from PNG to a tiny RGBA format during CI.
+// Header: "RGBA", width (big-endian u16), height (big-endian u16), then RGBA pixels.
+struct UiIcon { const char *name; unsigned int width, height; unsigned char *pixels; };
+static UiIcon uiIcons[12];
+static int uiIconCount = 0;
+
+static void loadIcon(const char *name)
+{
+    if (uiIconCount >= 12) return;
+    char path[160];
+    snprintf(path, sizeof(path),
+             "/dev_hdd0/game/ARDUINO1/USRDIR/assets/icons/%s.rgba", name);
+    FILE *f = fopen(path, "rb");
+    if (!f) return;
+    unsigned char header[8];
+    if (fread(header, 1, sizeof(header), f) != sizeof(header) ||
+        header[0] != 'R' || header[1] != 'G' || header[2] != 'B' || header[3] != 'A') {
+        fclose(f); return;
+    }
+    unsigned int iw = ((unsigned int)header[4] << 8) | header[5];
+    unsigned int ih = ((unsigned int)header[6] << 8) | header[7];
+    if (!iw || !ih || iw > 128 || ih > 128) { fclose(f); return; }
+    unsigned char *pixels = (unsigned char *)malloc(iw * ih * 4);
+    if (!pixels) { fclose(f); return; }
+    if (fread(pixels, 4, iw * ih, f) != iw * ih) {
+        free(pixels); fclose(f); return;
+    }
+    fclose(f);
+    uiIcons[uiIconCount].name = name;
+    uiIcons[uiIconCount].width = iw;
+    uiIcons[uiIconCount].height = ih;
+    uiIcons[uiIconCount].pixels = pixels;
+    ++uiIconCount;
+}
+
+static void releaseIcons(void)
+{
+    for (int i = 0; i < uiIconCount; ++i) {
+        free(uiIcons[i].pixels);
+        uiIcons[i].pixels = 0;
+    }
+    uiIconCount = 0;
+}
+
+static void drawIcon(u32 *fb, int pitch, int w, int h,
+                     const char *name, int x, int y, int size)
+{
+    UiIcon *icon = 0;
+    for (int i = 0; i < uiIconCount; ++i)
+        if (strcmp(uiIcons[i].name, name) == 0) { icon = &uiIcons[i]; break; }
+    if (!icon || !icon->pixels || size <= 0) return;
+    x = scaledCoord(x, w/2, viewScale) + (viewOffsetX*w)/100;
+    y = scaledCoord(y, h/2, viewScale) + (viewOffsetY*h)/100;
+    int outSize = (int)(size * viewScale);
+    if (outSize < 1) outSize = 1;
+    int stride = pitch / 4;
+    for (int dy = 0; dy < outSize; ++dy) {
+        int py = y + dy;
+        if (py < 0 || py >= h) continue;
+        unsigned int sy = (unsigned int)((unsigned long long)dy * icon->height / outSize);
+        for (int dx = 0; dx < outSize; ++dx) {
+            int px = x + dx;
+            if (px < 0 || px >= w) continue;
+            unsigned int sx = (unsigned int)((unsigned long long)dx * icon->width / outSize);
+            const unsigned char *p = icon->pixels + (sy * icon->width + sx) * 4;
+            if (p[3]) fb[py * stride + px] = blend(fb[py * stride + px], rgb(p[0],p[1],p[2]), p[3]);
+        }
+    }
+}
+
 static u32 blend(u32 dst, u32 src, u32 a)
 {
     u32 inv = 255 - a;
@@ -88,13 +158,21 @@ int ui_init(void)
     }
     FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-Medium.otf", 0, &mediumFace);
     FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Inter-SemiBold.otf", 0, &semiFace);
+    if (!mediumFace) mediumFace = regularFace;
+    if (!semiFace) semiFace = mediumFace ? mediumFace : regularFace;
     if (FT_New_Face(ft, "/dev_hdd0/game/ARDUINO1/USRDIR/assets/fonts/Go-Mono-Regular.ttf",
                     0, &monoFace) != 0) monoFace = regularFace;
     fontsReady = 1;
+
+    releaseIcons();
+    loadIcon("files"); loadIcon("boards"); loadIcon("libraries");
+    loadIcon("search"); loadIcon("debug"); loadIcon("serial");
+    loadIcon("settings"); loadIcon("verify"); loadIcon("upload");
+    loadIcon("folder"); loadIcon("new-file");
     return 1;
 }
 
-void ui_shutdown(void) { release_fonts(); }
+void ui_shutdown(void) { releaseIcons(); release_fonts(); }
 
 static void fillRect(u32 *fb, int pitch, int w, int h,
                      int x, int y, int rw, int rh, u32 color)
@@ -247,9 +325,11 @@ static void draw_base_interface(void)
     fillRect(fb,pitch,w,h,0,topH,w,toolH,rgb(18,22,29));
     fillRect(fb,pitch,w,h,0,workTop-1,w,1,line);
     fillRect(fb,pitch,w,h,16*s,topH+9*s,94*s,30*s,rgb(24,70,66));
-    label(fb,pitch,w,h,strong,"VERIFY",37*s,topH+15*s,12*s,aqua);
+    drawIcon(fb,pitch,w,h,"verify",20*s,topH+15*s,18*s);
+    label(fb,pitch,w,h,strong,"VERIFY",43*s,topH+15*s,12*s,aqua);
     fillRect(fb,pitch,w,h,119*s,topH+9*s,94*s,30*s,rgb(31,54,48));
-    label(fb,pitch,w,h,strong,"UPLOAD",141*s,topH+15*s,12*s,green);
+    drawIcon(fb,pitch,w,h,"upload",123*s,topH+15*s,18*s);
+    label(fb,pitch,w,h,strong,"UPLOAD",147*s,topH+15*s,12*s,green);
     fillRect(fb,pitch,w,h,230*s,topH+9*s,1,30*s,line);
     fillRect(fb,pitch,w,h,250*s,topH+9*s,310*s,30*s,panel2);
     label(fb,pitch,w,h,regular,"BOARD  |  Arduino Uno",264*s,topH+15*s,12*s,fg);
@@ -259,11 +339,13 @@ static void draw_base_interface(void)
     fillRect(fb,pitch,w,h,0,workTop,railW,consoleY-workTop,rgb(17,21,28));
     fillRect(fb,pitch,w,h,railW-1,workTop,1,consoleY-workTop,line);
     fillRect(fb,pitch,w,h,0,workTop+14*s,3*s,34*s,aqua);
-    label(fb,pitch,w,h,strong,"F",20*s,workTop+13*s,18*s,aqua);
-    label(fb,pitch,w,h,regular,"B",20*s,workTop+66*s,17*s,muted);
-    label(fb,pitch,w,h,regular,"L",20*s,workTop+112*s,17*s,muted);
-    label(fb,pitch,w,h,regular,"S",20*s,workTop+158*s,17*s,muted);
-    label(fb,pitch,w,h,regular,"D",20*s,workTop+204*s,17*s,muted);
+    drawIcon(fb,pitch,w,h,"files",17*s,workTop+14*s,20*s);
+    drawIcon(fb,pitch,w,h,"boards",17*s,workTop+60*s,20*s);
+    drawIcon(fb,pitch,w,h,"libraries",17*s,workTop+106*s,20*s);
+    drawIcon(fb,pitch,w,h,"search",17*s,workTop+152*s,20*s);
+    drawIcon(fb,pitch,w,h,"debug",17*s,workTop+198*s,20*s);
+    drawIcon(fb,pitch,w,h,"serial",17*s,workTop+244*s,20*s);
+    drawIcon(fb,pitch,w,h,"settings",17*s,workTop+290*s,20*s);
 
     /* Explorer */
     fillRect(fb,pitch,w,h,railW,workTop,explorerW,consoleY-workTop,panel);
