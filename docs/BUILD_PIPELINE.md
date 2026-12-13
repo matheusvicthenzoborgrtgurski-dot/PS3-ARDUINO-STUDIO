@@ -34,3 +34,34 @@ Vamos reaproveitar o método de trabalho já conhecido (compilação automatizad
 O repositório PS3 Arduino Studio ainda contém apenas a documentação inicial; não há código-fonte nem workflow de compilação para adaptar. O repositório antigo do PS3 TYPING MASTER não apareceu entre os repositórios acessíveis nesta conexão do GitHub. Portanto, esta decisão reaproveita a estratégia geral, mas não afirma que o YAML, Makefile ou as versões do SDK foram copiados ou validados.
 
 A próxima implementação deve começar pela identificação verificável do toolchain PSL1GHT e pela criação do esqueleto mínimo, antes da interface completa.
+
+
+## Verificação do SDK (13/12/2026)
+
+A documentação atual do projeto oficial `ps3dev/PSL1GHT` esclarece que PSL1GHT é o SDK, mas o ambiente completo recomendado é o repositório mestre `ps3dev/ps3dev`, que reúne toolchain, bibliotecas e PSL1GHT. O toolchain é fornecido pelo projeto `ps3toolchain`.
+
+Referências oficiais consultadas:
+- https://github.com/ps3dev/ps3dev
+- https://github.com/ps3dev/PSL1GHT
+- https://github.com/ps3dev/ps3toolchain
+
+O ambiente documentado usa as variáveis:
+```sh
+PS3DEV=/usr/local/ps3dev
+PSL1GHT=$PS3DEV
+PATH=$PATH:$PS3DEV/bin:$PS3DEV/ppu/bin:$PS3DEV/spu/bin
+```
+
+O README do PSL1GHT confirma que aplicações são compiladas pelo `Makefile` de cada exemplo; exemplos podem produzir `.elf` e `.self`, e o alvo `make pkg` existe nos exemplos que fornecem empacotamento. Portanto, não vamos presumir que todo projeto tenha esse alvo nem copiar um Makefile sem conferir.
+
+Para a primeira tela 2D, não vamos adicionar dependências opcionais de shaders/Cg ou bibliotecas gráficas extras sem necessidade. Primeiro será escolhido e validado um exemplo oficial de inicialização/gráficos que compile com o ambiente fixado.
+
+## Próximo passo verificável
+
+Antes de escrever o workflow, obteremos um exemplo mínimo oficial compatível com o toolchain escolhido e registraremos:
+- versão/revisão do ambiente;
+- comandos reais de compilação;
+- nomes e caminhos reais dos artefatos;
+- dependências necessárias para o exemplo escolhido.
+
+Somente depois disso o workflow do Arduino Studio será criado. Isso evita gerar um PKG que compila parcialmente ou abre com tela preta.
