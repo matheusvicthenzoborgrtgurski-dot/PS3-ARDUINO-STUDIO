@@ -43,7 +43,7 @@ int main(int argc, const char *argv[])
     }
     if (mouseReady) ioMouseClearBuf(0);
     int mouseX = (int)display_width / 2, mouseY = (int)display_height / 2;
-    int mouseButtons = 0;
+    int mouseButtons = 0, mouseWheel = 0;
     atexit(program_exit_callback);
     sysUtilRegisterCallback(SYSUTIL_EVENT_SLOT0, sysutil_exit_callback, NULL);
     ui_init();
@@ -84,12 +84,14 @@ int main(int argc, const char *argv[])
             if (ioMouseGetDataList((u32)mousePort, &list) == 0) {
                 u32 count = list.count;
                 if (count > MOUSE_MAX_DATA_LIST) count = MOUSE_MAX_DATA_LIST;
+                mouseWheel = 0;
                 for (u32 m = 0; m < count; ++m) {
                     struct _mouse_data *motion = &list.list[m];
                     if (!motion->update) continue;
                     mouseX += (int)motion->x_axis * 3;
                     mouseY += (int)motion->y_axis * 3;
                     mouseButtons = motion->buttons;
+                    mouseWheel += (int)motion->wheel;
                 }
                 if (mouseX < 0) mouseX = 0;
                 if (mouseY < 0) mouseY = 0;
@@ -119,7 +121,7 @@ int main(int argc, const char *argv[])
         if (!running) break;
 
         ui_set_keyboard(keyboardConnectedNow, 0);
-        ui_set_mouse(mouseX, mouseY, mouseConnected, mouseButtons);
+        ui_set_mouse(mouseX, mouseY, mouseConnected, mouseButtons, mouseWheel);
         for (int i = 0; i < MAX_PADS; ++i) {
             if (!padinfo.status[i]) continue;
 
