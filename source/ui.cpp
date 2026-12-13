@@ -950,14 +950,15 @@ static void draw_base_interface(void)
         label(fb,pitch,w,h,mono,"CTRL+A             Select all code",px+28*s,py+280*s,10*s,fg);
         label(fb,pitch,w,h,mono,"BACKSPACE / DEL    Delete selected code",px+28*s,py+302*s,10*s,fg);
         label(fb,pitch,w,h,mono,"CTRL+Z             Undo last edit",px+28*s,py+324*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"MOUSE CLICK + DRAG Select code",px+28*s,py+346*s,10*s,fg);
-        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+374*s,12*s,aqua);
-        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+398*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+420*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+442*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+464*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+486*s,10*s,fg);
-        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+508*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CTRL+Y             Redo last edit",px+28*s,py+346*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"MOUSE CLICK + DRAG Select code",px+28*s,py+368*s,10*s,fg);
+        label(fb,pitch,w,h,regular,"PS3 CONTROLLER",px+24*s,py+392*s,12*s,aqua);
+        label(fb,pitch,w,h,mono,"START              Open / close settings",px+28*s,py+416*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"TRIANGLE           Open display calibration",px+28*s,py+438*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"ARROWS             Adjust selected calibration",px+28*s,py+460*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"L1 / R1            Select calibration item",px+28*s,py+482*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"CIRCLE             Reset calibration values",px+28*s,py+504*s,10*s,fg);
+        label(fb,pitch,w,h,mono,"X                  Exit application",px+28*s,py+526*s,10*s,fg);
         fillRect(fb,pitch,w,h,px+pw-112*s,py+ph-48*s,94*s,34*s,rgb(24,70,66));
         label(fb,pitch,w,h,strong,"CLOSE",px+pw-88*s,py+ph-40*s,12*s,aqua);
     }
