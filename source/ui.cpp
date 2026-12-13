@@ -31,7 +31,7 @@ extern const unsigned char ps3_icon_new_file_start[], ps3_icon_new_file_end[];
 static int mouseX = 640, mouseY = 360, mouseVisible = 0;
 static int mouseButtons = 0, previousMouseButtons = 0;
 static int keyboardConnected = 0, lastKeyCode = 0;
-static int settingsOpen = 0, settingsHover = 0;
+static int settingsOpen = 0;
 
 static unsigned int dirtyFramebuffers = 3;
 static void invalidateDisplay(void) { dirtyFramebuffers = 3; }
@@ -92,9 +92,6 @@ void ui_set_mouse(int x, int y, int visible, int buttons)
     const int s = h >= 1000 ? 2 : 1;
     int lx = logicalCoord(mouseX, w/2, viewScale, (viewOffsetX*w)/100);
     int ly = logicalCoord(mouseY, h/2, viewScale, (viewOffsetY*h)/100);
-    int hoverNow = visible && !settingsOpen && lx >= 5*s && lx <= 50*s &&
-                   ly >= 90*s+278*s && ly <= 90*s+326*s;
-    if (hoverNow != settingsHover) { settingsHover = hoverNow; invalidateDisplay(); }
     if ((mouseButtons & 1) && !(previousMouseButtons & 1)) {
         const int workTop = 90*s;
         if (settingsOpen) {
@@ -424,8 +421,6 @@ static void draw_base_interface(void)
     drawIcon(fb,pitch,w,h,"search",17*s,workTop+152*s,20*s);
     drawIcon(fb,pitch,w,h,"debug",17*s,workTop+198*s,20*s);
     drawIcon(fb,pitch,w,h,"serial",17*s,workTop+244*s,20*s);
-    if (settingsHover)
-        fillRect(fb,pitch,w,h,5*s,workTop+282*s,44*s,34*s,rgb(34,66,67));
     drawIcon(fb,pitch,w,h,"settings",17*s,workTop+290*s,20*s);
 
     /* Explorer */
