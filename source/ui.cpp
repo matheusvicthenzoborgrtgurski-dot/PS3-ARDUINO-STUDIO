@@ -86,12 +86,49 @@ static char editorBuffer[4096] =
 static int editorLength = 0;
 static int editorCursor = 0;
 static int editorSelectionStart = -1, editorSelectionEnd = -1;
-static char editorUndoBuffer[4096];
-static int editorUndoLength = 0, editorUndoCursor = 0, editorUndoValid = 0;
+#define EDITOR_HISTORY_LIMIT 12
+struct EditorSnapshot { char text[4096]; int length; int cursor; };
+static EditorSnapshot editorUndoHistory[EDITOR_HISTORY_LIMIT];
+static EditorSnapshot editorRedoHistory[EDITOR_HISTORY_LIMIT];
+static int editorUndoCount=0, editorRedoCount=0;
+static void editorCapture(EditorSnapshot *snap)
+{
+    memcpy(snap->text,editorBuffer,(size_t)editorLength+1);
+    snap->length=editorLength; snap->cursor=editorCursor;
+}
+static void editorRestore(const EditorSnapshot *snap)
+{
+    memcpy(editorBuffer,snap->text,(size_t)snap->length+1);
+    editorLength=snap->length; editorCursor=snap->cursor;
+    editorClearSelection(); editorEnsureCursorVisible(); invalidateEditor();
+}
+static void editorPush(EditorSnapshot *history,int *count)
+{
+    if(*count>=EDITOR_HISTORY_LIMIT) {
+        memmove(history,history+1,sizeof(EditorSnapshot)*(EDITOR_HISTORY_LIMIT-1));
+        *count=EDITOR_HISTORY_LIMIT-1;
+    }
+    editorCapture(&history[*count]);
+    ++*count;
+}
 static void editorSaveUndo(void)
 {
-    memcpy(editorUndoBuffer,editorBuffer,(size_t)editorLength+1);
-    editorUndoLength=editorLength; editorUndoCursor=editorCursor; editorUndoValid=1;
+    editorPush(editorUndoHistory,&editorUndoCount);
+    editorRedoCount=0;
+}
+static void editorUndo(void)
+{
+    if(!editorUndoCount) return;
+    editorPush(editorRedoHistory,&editorRedoCount);
+    EditorSnapshot snap=editorUndoHistory[--editorUndoCount];
+    editorRestore(&snap);
+}
+static void editorRedo(void)
+{
+    if(!editorRedoCount) return;
+    editorPush(editorUndoHistory,&editorUndoCount);
+    EditorSnapshot snap=editorRedoHistory[--editorRedoCount];
+    editorRestore(&snap);
 }
 static void editorClearSelection(void)
 {
@@ -146,6 +183,30 @@ static void editorInsert(char ch)
     editorClearSelection();
     if(selected || ch=='\n') invalidateEditor();
     else invalidateEditorLine(oldLine);
+}
+static void editorInsertNewline(void)
+{
+    int lineStart=editorLineStart(editorCursor);
+    int indent=0;
+    while(lineStart+indent<editorLength &&
+          (editorBuffer[lineStart+indent]==' ' || editorBuffer[lineStart+indent]=='\\t'))
+        ++indent;
+    int previous=editorCursor-1;
+    while(previous>=lineStart && (editorBuffer[previous]==' ' || editorBuffer[previous]=='\\t')) --previous;
+    int extra=(previous>=lineStart && editorBuffer[previous]=='{')?4:0;
+    int selected=editorHasSelection();
+    int removeCount=selected?editorSelectionEnd-editorSelectionStart:0;
+    int insertCount=1+indent+extra;
+    if(editorLength-removeCount+insertCount >= (int)sizeof(editorBuffer)) return;
+    editorSaveUndo();
+    if(selected) editorDeleteSelection();
+    memmove(editorBuffer+editorCursor+insertCount,editorBuffer+editorCursor,
+            (size_t)(editorLength-editorCursor+1));
+    editorBuffer[editorCursor++]='\\n'; ++editorLength;
+    for(int i=0;i<indent+extra;++i) {
+        editorBuffer[editorCursor++]=' '; ++editorLength;
+    }
+    editorClearSelection(); invalidateEditor();
 }
 static void editorBackspace(void)
 {
@@ -295,12 +356,10 @@ static void handleEditorKey(int code,int raw)
         editorCursor=editorLength; invalidateEditor(); return;
     }
     if((keyboardCtrlDown && (code=='z' || code=='Z')) || (!raw && code==26)) {
-        if(editorUndoValid) {
-            memcpy(editorBuffer,editorUndoBuffer,(size_t)editorUndoLength+1);
-            editorLength=editorUndoLength; editorCursor=editorUndoCursor;
-            editorUndoValid=0; editorClearSelection(); invalidateEditor();
-        }
-        return;
+        editorUndo(); return;
+    }
+    if(keyboardCtrlDown && (code=='y' || code=='Y')) {
+        editorRedo(); return;
     }
     if(raw) {
         switch(code) {
