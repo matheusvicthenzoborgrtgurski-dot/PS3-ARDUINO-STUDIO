@@ -208,6 +208,7 @@ void ui_open_settings(void)
     if (!settingsOpen) { settingsOpen = 1; invalidateDisplay(); }
 }
 
+/* Hover is deliberately visual-only: it must never trigger a full RSX redraw. */
 void ui_set_mouse(int x, int y, int visible, int buttons)
 {
     mouseX = x; mouseY = y; mouseVisible = visible;
