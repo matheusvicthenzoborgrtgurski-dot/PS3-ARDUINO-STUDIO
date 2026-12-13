@@ -83,8 +83,7 @@ static const unsigned char bitmapFont[36][7] = {
  {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,2,4,8,31},
  {30,1,1,14,1,1,30},{2,6,10,18,31,2,2},{31,16,16,30,1,1,30},
  {14,16,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},
- {14,17,17,15,1,1,14},{14,17,17,17,17,17,14},
- {4,12,4,4,4,4,4},{0,0,0,0,0,0,0},{0,0,0,0,0,0,0}
+ {14,17,17,15,1,1,14}
 };
 static int bitmapIndex(unsigned char c)
 {
@@ -103,7 +102,7 @@ static void drawBitmapText(u32 *fb,int pitch,int w,int h,const char *str,
         int idx=bitmapIndex(c);
         if(idx>=0) {
             for(int yy=0;yy<7;++yy) for(int xx=0;xx<5;++xx) {
-                if(!(bitmapFont[idx][yy]&(1<<(4-xx))) continue;
+                if(!(bitmapFont[idx][yy]&(1<<(4-xx)))) continue;
                 int px=pen+xx*scale, py=top+yy*scale;
                 for(int sy=0;sy<scale;++sy) for(int sx=0;sx<scale;++sx)
                     if(px+sx>=0 && px+sx<w && py+sy>=0 && py+sy<h)
